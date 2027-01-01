@@ -1,7 +1,7 @@
 extends SceneTree
 
-# Run: godot --headless --path prototype/story_tree -s test.gd
-const Story := preload("res://story.gd")
+# Run: godot --headless --path game -s tests/story_test.gd
+const Story := preload("res://story/story.gd")
 const Data := Story.Data
 const WORLDS := 8
 

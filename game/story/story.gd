@@ -1,6 +1,6 @@
 extends RefCounted
 
-const Data := preload("res://data.gd")
+const Data := preload("res://story/data.gd")
 const TURNS := 6
 const DECAY := 0.6
 const MIN_STRENGTH := 0.1
@@ -73,6 +73,11 @@ func ending() -> String:
 			best = name
 			best_score = score
 	return best
+
+
+## Shifts the ending without an explicit choice, such as letting Warden act.
+func lean(tag: String, amount: float) -> void:
+	_meaning[tag] = _meaning.get(tag, 0.0) + amount
 
 
 ## What the next world inherits from this one.
