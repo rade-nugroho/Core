@@ -40,6 +40,19 @@ There are no mission markers. A message names a place and a direction. Use the c
 
 Progress is saved after every decision. A choice cannot be undone.
 
+## Build the Mac app
+
+Install the macOS export templates for your Godot version (Editor > Manage Export Templates), then:
+
+```sh
+mkdir -p game/build
+godot --headless --path game --export-release macOS build/Core.app
+```
+
+The app is in `game/build/Core.app` and runs without Godot. It shares its saves with the version you run from source.
+
+It is not notarized by Apple. On another Mac, the first launch is blocked. Allow it in System Settings > Privacy & Security > Open Anyway.
+
 ## Test
 
 ```sh
@@ -67,4 +80,4 @@ This runs the story rules, saving and resuming, and four bots that each finish a
 - Keyboard and mouse only.
 - Tested on one Mac with an Apple M5.
 - Two reactions in the same world can still contradict each other. Tests do not catch that.
-- There is no standalone app yet.
+- The Mac app is not notarized and has only been opened on the Mac that built it.
