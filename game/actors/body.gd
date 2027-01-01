@@ -18,21 +18,33 @@ func build(cloth: Color, accent: Color, armed := false, ghost := false) -> void:
 	glow.emission_enabled = true
 	glow.emission = accent
 	glow.emission_energy_multiplier = 2.5
-	_part(self, _box(0.46, 0.58, 0.26), Vector3(0, 1.16, 0), suit)
-	_part(self, _box(0.5, 0.3, 0.3), Vector3(0, 1.28, 0), dark)
-	_part(self, _box(0.38, 0.2, 0.24), Vector3(0, 0.84, 0), dark)
-	_part(self, _ball(0.125), Vector3(0, 1.62, 0), skin)
-	_part(self, _box(0.27, 0.13, 0.28), Vector3(0, 1.7, 0.01), dark)
-	_part(self, _box(0.2, 0.045, 0.03), Vector3(0, 1.62, -0.125), glow)
-	_part(self, _box(0.04, 0.3, 0.02), Vector3(0.17, 1.24, -0.155), glow)
+	_part(self, _tube(0.19, 0.66), Vector3(0, 1.17, 0), suit, Vector3(1.12, 1, 0.78))
+	_part(self, _tube(0.17, 0.42), Vector3(0, 0.86, 0), suit, Vector3(1.12, 1, 0.86))
+	_part(self, _ball(0.2), Vector3(0, 1.36, 0), suit, Vector3(1.25, 0.55, 0.75))
+	_part(self, _tube(0.055, 0.2), Vector3(0, 1.48, 0), skin)
+	_part(self, _ball(0.108), Vector3(0, 1.63, -0.01), skin, Vector3(0.92, 1.12, 1.0))
+	_part(self, _ball(0.118), Vector3(0, 1.665, 0.018), dark, Vector3(0.96, 1.0, 1.02))
+	if armed:
+		_part(self, _box(0.4, 0.34, 0.3), Vector3(0, 1.2, 0), dark)
+		_part(self, _box(0.3, 0.12, 0.08), Vector3(0, 1.02, -0.17), dark)
+		_part(self, _ball(0.14), Vector3(0, 1.675, 0.01), dark, Vector3(0.96, 0.92, 1.08))
+		_part(self, _box(0.17, 0.035, 0.03), Vector3(0, 1.635, -0.125), glow)
+		_part(self, _box(0.1, 0.03, 0.01), Vector3(0.11, 1.33, -0.155), glow)
+	else:
+		_part(self, _box(0.012, 0.05, 0.02), Vector3(0.1, 1.6, 0.0), glow)
+	if ghost:
+		for side in [-1.0, 1.0]:
+			_part(self, _ball(0.016), Vector3(side * 0.04, 1.645, -0.108), glow)
 	for side in [-1.0, 1.0]:
-		var leg := _joint(Vector3(side * 0.11, 0.8, 0))
-		_part(leg, _tube(0.085, 0.8), Vector3(0, -0.38, 0), suit)
-		_part(leg, _box(0.13, 0.1, 0.27), Vector3(0, -0.75, -0.04), dark)
+		var leg := _joint(Vector3(side * 0.1, 0.82, 0))
+		_part(leg, _tube(0.088, 0.46), Vector3(0, -0.18, 0), suit)
+		_part(leg, _tube(0.066, 0.46), Vector3(0, -0.52, 0), suit)
+		_part(leg, _box(0.1, 0.09, 0.25), Vector3(0, -0.775, -0.045), dark)
 		_legs.append(leg)
-		var arm := _joint(Vector3(side * 0.29, 1.38, 0))
-		_part(arm, _tube(0.065, 0.62), Vector3(0, -0.28, 0), suit)
-		_part(arm, _ball(0.06), Vector3(0, -0.6, 0), skin)
+		var arm := _joint(Vector3(side * 0.255, 1.39, 0))
+		_part(arm, _tube(0.06, 0.36), Vector3(0, -0.13, 0), suit)
+		_part(arm, _tube(0.048, 0.34), Vector3(0, -0.4, 0), suit)
+		_part(arm, _ball(0.045), Vector3(0, -0.6, 0), skin, Vector3(0.8, 1.25, 1.0))
 		_arms.append(arm)
 	if armed:
 		_arms[0].rotation = Vector3(1.25, -0.35, 0)
@@ -79,11 +91,12 @@ func _joint(at: Vector3) -> Node3D:
 	return joint
 
 
-func _part(parent: Node3D, mesh: Mesh, at: Vector3, material: Material) -> void:
+func _part(parent: Node3D, mesh: Mesh, at: Vector3, material: Material, stretch := Vector3.ONE) -> void:
 	var part := MeshInstance3D.new()
 	part.mesh = mesh
 	part.material_override = material
 	part.position = at
+	part.scale = stretch
 	if _ghost:
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(part)

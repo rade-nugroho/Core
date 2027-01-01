@@ -55,7 +55,7 @@ var _warden_time := 0.0
 var _rain: GPUParticles3D
 var _title_camera := Camera3D.new()
 var _notice := ""
-var _loot: Array[Vector3] = []
+var _loot: Array[Node3D] = []
 
 
 func _ready() -> void:
@@ -75,24 +75,20 @@ func _ready() -> void:
 	add_child(player)
 	player.noise.connect(_on_noise)
 	player.died.connect(_on_died)
-	player.hurt.connect(_hud.glitch.bind(0.35))
+	player.hurt.connect(_hud.hit_from)
 	player.asked_warden.connect(_on_asked_warden)
 	add_child(_title_camera)
 	_build_rain()
 	add_child(_hud)
 	add_child(_menu)
 	_menu.chosen.connect(_on_menu)
-	Sfx.ambience("rain", -15.0)
-	Sfx.ambience("hum", -17.0)
-	multiverse = _read(WORLDS)
+	multiverse = _read(WORLDS, _valid_worlds)
 	_show_title()
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause") and phase in [Phase.TRAVEL, Phase.AFTERMATH, Phase.FINALE] and not get_tree().paused:
-		get_tree().paused = true
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		_menu.pause()
+		_pause()
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("trace") and player.active:
 		_hud.show_trace(true)
@@ -112,7 +108,7 @@ func _process(delta: float) -> void:
 	_scan(delta)
 	_assist_tick(delta)
 	_warden_tick(delta)
-	_loot = _loot.filter(func(at: Vector3) -> bool: return at.distance_to(player.global_position) > 1.7 or not player.active or not player.pick_up(LOOT_ROUNDS))
+	_collect_loot()
 	_hud.show_player(player, _battery, _aimed_target())
 	var close := player.global_position.distance_to(site_center) < 15.0
 	if phase == Phase.TRAVEL and close:
@@ -123,21 +119,31 @@ func _process(delta: float) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and phase in [Phase.TRAVEL, Phase.AFTERMATH, Phase.FINALE] and player.active and DisplayServer.get_name() != "headless":
-		get_tree().paused = true
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		_menu.pause()
+		_pause()
+
+
+func _pause() -> void:
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_hud.visible = false
+	_menu.pause()
 
 
 func start_world(saved := {}) -> void:
 	_menu.close()
+	_hud.visible = true
 	_hud.clear()
 	_clear_cast()
+	for magazine in _loot:
+		magazine.queue_free()
+	_loot.clear()
 	_seed = int(saved.get("seed", randi()))
 	_choices.clear()
 	_yields = 0
 	_battery = 100.0
 	_assist_rest = 0.0
 	_checkpoint = District.START
+	multiverse = saved.get("multiverse", multiverse)
 	story = Story.new(multiverse, _seed)
 	for choice in saved.get("choices", []):
 		_choices.append(int(choice))
@@ -151,14 +157,17 @@ func start_world(saved := {}) -> void:
 	_spawn_citizens()
 	player.get_node("Camera").make_current()
 	_place_player(District.START, Vector3(0, 1.6, 0))
+	player.active = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	phase = Phase.CUTSCENE
 	if saved.is_empty():
 		await _hud.cards(_opening())
 	else:
 		await _hud.fade(1.0, 0.1)
+	player.active = true
 	if story.is_over():
 		_begin_finale()
+		_place_player(_safe_spot(), site_center + Vector3.UP)
 	else:
 		_begin_turn()
 	_hud.fade(0.0, 1.2)
@@ -249,6 +258,7 @@ func _finish() -> void:
 	if _notice.is_empty() and FileAccess.file_exists(RUN):
 		DirAccess.remove_absolute(RUN)
 	phase = Phase.ENDING
+	_hud.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_menu.ending(story.world, name, ending.text, echoes.slice(0, 5), _notice)
 
@@ -290,6 +300,7 @@ func _spawn_scene(id: String, place: Dictionary) -> void:
 		if way.how == "shoot":
 			var person: Person = targets[way.target]
 			person.target_hint = "%s\n[Tembak]  %s" % [person.title, actions[i].text]
+			person.can_fall = func() -> bool: return phase == Phase.TRAVEL
 			person.shot.connect(choose.bind(i))
 		else:
 			_add_prop(way.label, actions[i].text, way.at, way.time, place.color, not way.has("person")).used.connect(choose.bind(i))
@@ -347,7 +358,7 @@ func _spawn_enemies(cell: Vector2i, count: int, team: String) -> void:
 			enemy.route.push_front(enemy.route.pop_back())
 		enemy.position = enemy.route[0]
 		enemy.spotted.connect(_on_spotted.bind(enemy))
-		enemy.fell.connect(func(at: Vector3) -> void: _loot.append(at))
+		enemy.fell.connect(_drop_loot)
 		_district.add_child(enemy)
 		_cast.append(enemy)
 
@@ -461,7 +472,7 @@ func _warden_fights(most: int) -> bool:
 	var near: Array = get_tree().get_nodes_in_group("enemies").filter(func(enemy: Enemy) -> bool: return enemy.global_position.distance_to(player.global_position) < 45.0)
 	near.sort_custom(func(a: Enemy, b: Enemy) -> bool: return a.global_position.distance_squared_to(player.global_position) < b.global_position.distance_squared_to(player.global_position))
 	for enemy: Enemy in near.slice(0, most):
-		enemy.take_hit(1000.0, enemy.global_position + Vector3.UP)
+		enemy.take_hit(1000.0, enemy.global_position + Vector3.UP, player.global_position)
 	return not near.is_empty()
 
 
@@ -527,6 +538,31 @@ func _on_spotted(at: Vector3, who: Enemy) -> void:
 	for enemy: Enemy in get_tree().get_nodes_in_group("enemies"):
 		if enemy != who and not enemy.hollowed and enemy.global_position.distance_to(who.global_position) < Enemy.CALL_RADIUS:
 			enemy.alert(at)
+
+
+func _drop_loot(at: Vector3) -> void:
+	var magazine := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(0.12, 0.06, 0.28)
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color("7ee0a1")
+	material.emission_enabled = true
+	material.emission = Color("7ee0a1")
+	material.emission_energy_multiplier = 1.5
+	mesh.material = material
+	magazine.mesh = mesh
+	_district.add_child(magazine)
+	magazine.global_position = at + Vector3(0.7, 0.05, 0.3)
+	_loot.append(magazine)
+
+
+func _collect_loot() -> void:
+	if not player.active:
+		return
+	for magazine: Node3D in _loot.duplicate():
+		if magazine.global_position.distance_to(player.global_position) < 1.8 and player.pick_up(LOOT_ROUNDS):
+			_loot.erase(magazine)
+			magazine.queue_free()
 
 
 func _show_warden(text: String) -> void:
@@ -614,7 +650,7 @@ func _show_title() -> void:
 	_hud.visible = false
 	_title_camera.make_current()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	_menu.title(int(multiverse.get("worlds", 0)) + 1, not _read(RUN).is_empty(), _notice)
+	_menu.title(int(multiverse.get("worlds", 0)) + 1, not _read(RUN, _valid_run).is_empty(), _notice)
 	_notice = ""
 
 
@@ -622,10 +658,10 @@ func _on_menu(what: String) -> void:
 	var parts := what.split(":")
 	match parts[0]:
 		"new", "continue":
-			_hud.visible = true
-			start_world(_read(RUN) if parts[0] == "continue" else {})
+			start_world(_read(RUN, _valid_run) if parts[0] == "continue" else {})
 		"resume":
 			_menu.close()
+			_hud.visible = true
 			get_tree().paused = false
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		"controls":
@@ -639,7 +675,10 @@ func _on_menu(what: String) -> void:
 			_menu.pause()
 		"title":
 			if get_tree().paused:
-				_save_run()
+				var problem := _save_run()
+				if problem:
+					_menu.pause(problem)
+					return
 			if phase in [Phase.TITLE, Phase.ENDING]:
 				_show_title()
 			else:
@@ -649,17 +688,39 @@ func _on_menu(what: String) -> void:
 			get_tree().quit()
 
 
-func _save_run() -> void:
-	var problem := _write(RUN, {"seed": _seed, "choices": _choices, "yields": _yields, "player": player.to_save()})
+func _save_run() -> String:
+	var problem := _write(RUN, {"multiverse": multiverse, "seed": _seed, "choices": _choices, "yields": _yields, "player": player.to_save()})
 	if problem:
 		_hud.say(problem, 6.0, Hud.RED)
+	return problem
 
 
-func _read(path: String) -> Dictionary:
+func _valid_worlds(data: Dictionary) -> bool:
+	return _is_number(data.get("worlds", 0)) and data.get("seen", {}) is Dictionary and data.get("facts", []) is Array \
+		and data.get("seen", {}).values().all(_is_number) \
+		and data.get("facts", []).all(func(fact: Variant) -> bool: return fact is String)
+
+
+func _valid_run(data: Dictionary) -> bool:
+	var choices: Variant = data.get("choices", [])
+	var body: Variant = data.get("player", {})
+	var worlds: Variant = data.get("multiverse", {})
+	return _is_number(data.get("seed")) and _is_number(data.get("yields", 0)) \
+		and choices is Array and choices.size() <= Story.TURNS and choices.all(func(choice: Variant) -> bool: return _is_number(choice) and int(choice) in [0, 1, 2]) \
+		and body is Dictionary and body.get("mags", []) is Array and body.get("mags", []).all(_is_number) \
+		and ["health", "bleeding", "bandages", "loaded"].all(func(key: String) -> bool: return _is_number(body.get(key, 0))) \
+		and worlds is Dictionary and _valid_worlds(worlds)
+
+
+func _is_number(value: Variant) -> bool:
+	return value is float or value is int
+
+
+func _read(path: String, valid: Callable) -> Dictionary:
 	if not FileAccess.file_exists(path):
 		return {}
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
-	if data is Dictionary:
+	if data is Dictionary and valid.call(data):
 		return data
 	# Keep the unreadable file instead of overwriting it at the next save.
 	DirAccess.rename_absolute(path, path + ".rusak")
@@ -668,11 +729,18 @@ func _read(path: String) -> Dictionary:
 
 
 func _write(path: String, data: Dictionary) -> String:
-	var file := FileAccess.open(path, FileAccess.WRITE)
+	# Write beside the old file, then swap, so a crash never leaves half a save.
+	var fresh := path + ".baru"
+	var file := FileAccess.open(fresh, FileAccess.WRITE)
 	if file == null:
 		return "Gagal menyimpan: %s" % error_string(FileAccess.get_open_error())
 	file.store_string(JSON.stringify(data))
-	return ""
+	file.flush()
+	var error := file.get_error()
+	file.close()
+	if error == OK:
+		error = DirAccess.rename_absolute(fresh, path)
+	return "" if error == OK else "Gagal menyimpan: %s" % error_string(error)
 
 
 func _build_rain() -> void:

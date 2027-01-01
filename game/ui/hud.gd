@@ -27,6 +27,9 @@ var _line_left := 0.0
 var _wound := 0.0
 var _glitch := 0.0
 var _trance := 0.0
+var _hit := Node2D.new()
+var _hit_from := Vector3.ZERO
+var _hit_left := 0.0
 
 
 func _ready() -> void:
@@ -59,6 +62,7 @@ func _ready() -> void:
 	_root.add_child(_feed)
 	_build_dilemma()
 	_build_trace()
+	_build_hit()
 	_shade.color = Color.BLACK
 	_shade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -84,6 +88,13 @@ func say(text: String, seconds := 0.0, color := TEXT) -> void:
 
 func glitch(amount := 1.0) -> void:
 	_glitch = amount
+
+
+## Points a red mark toward whoever just hurt the player.
+func hit_from(at: Vector3) -> void:
+	_hit_from = at
+	_hit_left = 1.4
+	glitch(0.35)
 
 
 func set_trance(amount: float) -> void:
@@ -115,6 +126,12 @@ func show_player(player: CharacterBody3D, battery: float, targets: Dictionary) -
 	if Input.is_action_pressed("scan") and player.active:
 		notes.append("Implan %d%%" % roundi(battery))
 	_status.text = "\n".join(notes)
+	_hit_left -= get_process_delta_time()
+	_hit.visible = _hit_left > 0.0
+	_hit.modulate.a = clampf(_hit_left, 0.0, 1.0)
+	_hit.position = _root.size / 2.0
+	var local := player.to_local(_hit_from)
+	_hit.rotation = atan2(local.x, -local.z)
 	_compass.text = _heading(player.rotation.y)
 
 
@@ -173,6 +190,12 @@ func record(node: Dictionary, prefix: String, parent: TreeItem = null) -> void:
 
 func show_trace(visible_now: bool) -> void:
 	_trace.visible = visible_now
+	var last := _tree.get_root()
+	while last and last.get_child_count() > 0:
+		last = last.get_child(-1)
+	if visible_now and last:
+		await get_tree().process_frame
+		_tree.scroll_to_item(last)
 
 
 ## Black screen with one line of text at a time.
@@ -271,6 +294,15 @@ func _build_trace() -> void:
 	_trace.add_child(_tree)
 	_trace.visible = false
 	_root.add_child(_trace)
+
+
+func _build_hit() -> void:
+	var mark := Polygon2D.new()
+	mark.polygon = PackedVector2Array([Vector2(-46, -128), Vector2(0, -150), Vector2(46, -128), Vector2(0, -138)])
+	mark.color = RED
+	_hit.add_child(mark)
+	_hit.visible = false
+	_root.add_child(_hit)
 
 
 static func panel_style(alpha := 0.72) -> StyleBoxFlat:

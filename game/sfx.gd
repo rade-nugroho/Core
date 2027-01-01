@@ -23,6 +23,9 @@ func _ready() -> void:
 	_streams.rain = _loop(3.0, func(_t: float) -> float: return _noise() * 0.16)
 	_streams.hum = _loop(4.0, func(t: float) -> float: return (sin(t * 55.0 * TAU) * 0.5 + sin(t * 82.5 * TAU) * 0.25 + sin(t * 110.25 * TAU) * 0.15) * (0.7 + 0.3 * sin(t * TAU / 4.0)) * 0.3)
 
+	_ambience("rain", -15.0)
+	_ambience("hum", -17.0)
+
 
 func play(sound: String, volume_db := 0.0, pitch := 1.0) -> void:
 	var player := AudioStreamPlayer.new()
@@ -47,13 +50,12 @@ func play_at(sound: String, at: Vector3, volume_db := 0.0, reach := 60.0) -> voi
 	player.play()
 
 
-func ambience(sound: String, volume_db: float) -> AudioStreamPlayer:
+func _ambience(sound: String, volume_db: float) -> void:
 	var player := AudioStreamPlayer.new()
 	player.stream = _streams[sound]
 	player.volume_db = volume_db
 	add_child(player)
 	player.play()
-	return player
 
 
 func _noise() -> float:

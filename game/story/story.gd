@@ -51,19 +51,6 @@ func act(index: int) -> Dictionary:
 	return root
 
 
-## Share of attention each character gives to everything that happened so far.
-func attention() -> Dictionary:
-	var result := {}
-	var total := 0.0
-	for who in Data.CARES:
-		result[who] = _memory(who)
-		total += result[who]
-	if total > 0.0:
-		for who in result:
-			result[who] /= total
-	return result
-
-
 func ending() -> String:
 	var best := ""
 	var best_score := -1.0

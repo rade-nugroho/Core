@@ -66,7 +66,7 @@ func is_alive() -> bool:
 	return state != State.DEAD
 
 
-func take_hit(damage: float, at: Vector3) -> void:
+func take_hit(damage: float, at: Vector3, _from: Vector3) -> void:
 	if state == State.DEAD:
 		return
 	var height := at.y - global_position.y
@@ -79,7 +79,12 @@ func take_hit(damage: float, at: Vector3) -> void:
 
 
 func hear(at: Vector3, reach: float) -> void:
-	if state == State.DEAD or state == State.COMBAT or global_position.distance_to(at) > reach * (1.5 if hollowed else 1.0):
+	if state == State.DEAD or global_position.distance_to(at) > reach * (1.5 if hollowed else 1.0):
+		return
+	if state == State.COMBAT:
+		if hollowed:
+			_known = at
+			_lost = 0.0
 		return
 	_known = at + Vector3(_rng.randf_range(-3, 3), 0, _rng.randf_range(-3, 3))
 	_search()
@@ -113,7 +118,7 @@ func sees_player() -> bool:
 	var chest := player.global_position + Vector3.UP * (0.8 if player.crouching else 1.3)
 	var to := chest - eye
 	var reach: float = SIGHT * player.visibility() * (0.35 if hollowed else 1.0)
-	if state == State.COMBAT:
+	if state == State.COMBAT and not hollowed:
 		reach = SIGHT * 1.3
 	if to.length() > reach:
 		return false
@@ -137,7 +142,7 @@ func _physics_process(delta: float) -> void:
 			_look_around(delta)
 		State.COMBAT:
 			if hollowed:
-				_chase(delta)
+				_chase(visible_now, delta)
 			else:
 				_engage(visible_now, delta)
 
@@ -234,9 +239,9 @@ func _shoot(distance: float) -> void:
 	bullets.fire(muzzle, target - muzzle, DAMAGE, self)
 
 
-func _chase(delta: float) -> void:
+func _chase(visible_now: bool, delta: float) -> void:
 	_lost += delta
-	if player.active and global_position.distance_to(player.global_position) < 14.0:
+	if visible_now:
 		_known = player.global_position
 		_lost = 0.0
 	if _lost > 5.0:
@@ -247,7 +252,7 @@ func _chase(delta: float) -> void:
 	_next_attack -= delta
 	if _next_attack <= 0.0 and player.active and global_position.distance_to(player.global_position) < 1.6:
 		_next_attack = 1.1
-		player.claw(18.0)
+		player.claw(18.0, global_position)
 
 
 func _go(at: Vector3) -> void:

@@ -31,8 +31,8 @@ func _ready() -> void:
 	add_child(_tracers)
 
 
-func fire(origin: Vector3, direction: Vector3, damage: float, shooter: CollisionObject3D) -> void:
-	_bullets.append({"at": origin, "velocity": direction.normalized() * SPEED, "damage": damage, "shooter": shooter.get_rid(), "life": LIFETIME})
+func fire(origin: Vector3, direction: Vector3, damage: float, shooter: CollisionObject3D, by_player := false) -> void:
+	_bullets.append({"at": origin, "velocity": direction.normalized() * SPEED, "damage": damage, "shooter": shooter.get_rid(), "from": origin, "by_player": by_player, "life": LIFETIME})
 	Sfx.play_at("shot", origin, 4.0, 160.0)
 
 
@@ -46,8 +46,10 @@ func _physics_process(delta: float) -> void:
 		var query := PhysicsRayQueryParameters3D.create(from, to, HIT_MASK, [bullet.shooter])
 		var hit := space.intersect_ray(query)
 		if hit:
-			if hit.collider.has_method("take_hit"):
-				hit.collider.take_hit(bullet.damage, hit.position)
+			# Only the player's own bullets may decide a story choice.
+			var bystander: bool = hit.collider.has_method("is_protected") and not bullet.by_player
+			if hit.collider.has_method("take_hit") and not bystander:
+				hit.collider.take_hit(bullet.damage, hit.position, bullet.from)
 			else:
 				Sfx.play_at("impact", hit.position, -4.0)
 			_spark(hit.position, hit.normal)

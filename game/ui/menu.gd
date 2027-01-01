@@ -3,19 +3,12 @@ extends CanvasLayer
 signal chosen(what: String)
 
 const Hud := preload("res://ui/hud.gd")
-const CONTROLS := """W A S D        bergerak
-Shift              lari
-C                     jongkok, lebih sulit terlihat
-Spasi              lompat
-Klik kiri          tembak
-Klik kanan     bidik
-R                    isi ulang
-H                    balut luka
-E  (tahan)      gunakan atau bicara
-Q  (tahan)     pindai dengan implan
-F                     biarkan Warden membantu
-Tab  (tahan)  jejak keputusanmu
-Esc                 jeda"""
+const CONTROLS := [
+	["W A S D", "bergerak"], ["Shift", "lari"], ["C", "jongkok, lebih sulit terlihat"], ["Spasi", "lompat"],
+	["Klik kiri", "tembak, atau pukul saat magasin kosong"], ["Klik kanan", "bidik"], ["R", "isi ulang"], ["H", "balut luka"],
+	["E (tahan)", "gunakan, bicara, atau memilih"], ["Q (tahan)", "pindai dengan implan"], ["F", "biarkan Warden membantu"],
+	["Tab (tahan)", "jejak keputusanmu"], ["Esc", "jeda"],
+]
 
 var _page := MarginContainer.new()
 var _back := ""
@@ -55,9 +48,11 @@ func title(world: int, can_continue: bool, notice := "") -> void:
 	_focus(box)
 
 
-func pause() -> void:
+func pause(notice := "") -> void:
 	var box := _open(0.78)
 	_text(box, "Jeda", 48, Hud.TEXT)
+	if notice:
+		_text(box, notice, 16, Hud.RED)
 	_gap(box, 16)
 	_button(box, "Lanjut", "resume")
 	_button(box, "Kendali", "controls:pause")
@@ -69,7 +64,13 @@ func pause() -> void:
 func controls(back: String) -> void:
 	var box := _open(0.78)
 	_text(box, "Kendali", 40, Hud.TEXT)
-	_text(box, CONTROLS, 18, Hud.TEXT)
+	var table := GridContainer.new()
+	table.columns = 2
+	table.add_theme_constant_override("h_separation", 36)
+	box.add_child(table)
+	for row: Array in CONTROLS:
+		_text(table, row[0], 18, Hud.GOLD, false)
+		_text(table, row[1], 18, Hud.TEXT, false)
 	_gap(box, 10)
 	_button(box, "Kembali", back)
 	_focus(box)
@@ -134,10 +135,11 @@ func _empty() -> void:
 			child.queue_free()
 
 
-func _text(box: VBoxContainer, text: String, font: int, color: Color) -> void:
+func _text(box: Container, text: String, font: int, color: Color, wrap := true) -> void:
 	var label := Label.new()
 	label.text = text
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if wrap:
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.add_theme_font_size_override("font_size", font)
 	label.add_theme_color_override("font_color", color)
 	box.add_child(label)

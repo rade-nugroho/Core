@@ -10,12 +10,13 @@ const START := Vector3(0, 0.1, PITCH / 2.0)
 const LAMP_RANGE := 15.0
 
 var lamps: Array[OmniLight3D] = []
-var boxes: Array[Node3D] = []
 
 var _walls := ShaderMaterial.new()
 var _metal := StandardMaterial3D.new()
 var _rng := RandomNumberGenerator.new()
 var _sun := DirectionalLight3D.new()
+var _bulbs: Array[MeshInstance3D] = []
+var _bulb := StandardMaterial3D.new()
 
 
 func _ready() -> void:
@@ -24,6 +25,8 @@ func _ready() -> void:
 	_metal.albedo_color = Color("23272f")
 	_metal.metallic = 0.6
 	_metal.roughness = 0.45
+	_bulb.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_bulb.albedo_color = Color(2.4, 1.8, 1.15)
 	_build_sky()
 	_build_ground()
 	_build_blocks()
@@ -57,14 +60,19 @@ func light_at(at: Vector3) -> float:
 
 func set_power(on: bool) -> void:
 	_walls.set_shader_parameter("power", 1.0 if on else 0.0)
-	for lamp in lamps:
-		lamp.visible = on
+	for i in lamps.size():
+		_switch(i, on)
 
 
 func cut_lamps(around: Vector3, radius: float) -> void:
-	for lamp in lamps:
-		if lamp.global_position.distance_to(around) < radius:
-			lamp.visible = false
+	for i in lamps.size():
+		if lamps[i].global_position.distance_to(around) < radius:
+			_switch(i, false)
+
+
+func _switch(index: int, on: bool) -> void:
+	lamps[index].visible = on
+	_bulbs[index].visible = on
 
 
 func solid(size: Vector3, at: Vector3, material: Material, parent: Node3D = self) -> StaticBody3D:
@@ -93,9 +101,9 @@ func _build_sky() -> void:
 	environment.background_color = Color("0b1018")
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color("5f7390")
-	environment.ambient_light_energy = 0.55
+	environment.ambient_light_energy = 0.95
 	environment.tonemap_mode = Environment.TONE_MAPPER_AGX
-	environment.tonemap_exposure = 1.25
+	environment.tonemap_exposure = 1.55
 	environment.glow_enabled = true
 	environment.glow_intensity = 0.7
 	environment.glow_bloom = 0.08
@@ -113,7 +121,7 @@ func _build_sky() -> void:
 	world.environment = environment
 	add_child(world)
 	_sun.light_color = Color("7f9cc9")
-	_sun.light_energy = 0.35
+	_sun.light_energy = 0.55
 	_sun.rotation_degrees = Vector3(-62, 35, 0)
 	_sun.shadow_enabled = true
 	_sun.directional_shadow_max_distance = 70.0
@@ -155,9 +163,31 @@ func _build_housing(middle: Vector3) -> void:
 			_tower(Vector3(width, height, width), at)
 			if _rng.randf() < 0.5:
 				_tower(Vector3(width * 0.55, 6.0, width * 0.55), at + Vector3.UP * height)
+	_shop_signs(middle)
 	for i in 2:
 		var side := middle + Vector3(_rng.randf_range(-9, 9), 0, (BLOCK / 2.0 + 1.6) * (1.0 if i else -1.0))
 		_car(side)
+
+
+const SHOPS := ["MIE 24 JAM", "IMPLAN BEKAS", "GADAI", "KLINIK GIGI", "TIDUR PER JAM", "SERVIS DRONE", "KOPI", "APOTEK", "TEH PANAS", "SEWA PAYUNG", "KUNCI DUPLIKAT", "MIMPI MURAH"]
+
+
+func _shop_signs(middle: Vector3) -> void:
+	for turn in 4:
+		var away := Vector3.BACK.rotated(Vector3.UP, turn * PI / 2.0)
+		var along := Vector3.RIGHT.rotated(Vector3.UP, turn * PI / 2.0)
+		var color := Color.from_hsv([0.52, 0.93, 0.1, 0.36, 0.78][_rng.randi() % 5], 0.65, 1.0)
+		var at := middle + away * (BLOCK / 2.0 + 0.12) + along * _rng.randf_range(3.5, 9.5) * (1.0 if _rng.randf() < 0.5 else -1.0) + Vector3.UP * 3.75
+		var board := _block(Vector3(3.0, 0.62, 0.1), at, _metal)
+		board.rotation.y = turn * PI / 2.0
+		_sign(SHOPS[_rng.randi() % SHOPS.size()], at + away * 0.07, color, 64, turn * PI / 2.0)
+		if turn % 2 == _rng.randi() % 2:
+			var glow := OmniLight3D.new()
+			glow.light_color = color
+			glow.light_energy = 1.6
+			glow.omni_range = 7.0
+			glow.position = at + away * 1.1
+			add_child(glow)
 
 
 func _build_site(site: Dictionary) -> void:
@@ -199,15 +229,28 @@ func _neon_tower(site: Dictionary, at: Vector3) -> void:
 		add_child(strip)
 
 
-func _sign(text: String, at: Vector3, color: Color, size: int) -> void:
+func _sign(text: String, at: Vector3, color: Color, size: int, turned := 0.0) -> void:
 	var label := Label3D.new()
 	label.text = text
 	label.font_size = size
 	label.outline_size = 0
 	label.pixel_size = 0.006
-	label.modulate = color * 1.6
+	label.modulate = color * 1.25
 	label.position = at
+	label.rotation.y = turned
 	add_child(label)
+
+
+# Decoration only: no collision.
+func _block(size: Vector3, at: Vector3, material: Material) -> MeshInstance3D:
+	var block := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	block.mesh = mesh
+	block.material_override = material
+	block.position = at
+	add_child(block)
+	return block
 
 
 func _tower(size: Vector3, at: Vector3) -> void:
@@ -245,6 +288,8 @@ func _lamp(at: Vector3) -> void:
 	lamp.position = at
 	add_child(lamp)
 	lamps.append(lamp)
+	_block(Vector3(0.9, 0.12, 0.34), at + Vector3.UP * 0.12, _metal)
+	_bulbs.append(_block(Vector3(0.7, 0.05, 0.22), at + Vector3.UP * 0.04, _bulb))
 
 
 func _bake() -> void:

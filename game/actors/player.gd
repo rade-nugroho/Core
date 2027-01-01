@@ -2,7 +2,7 @@ extends CharacterBody3D
 
 signal noise(at: Vector3, reach: float)
 signal died
-signal hurt
+signal hurt(from: Vector3)
 signal asked_warden
 
 const WALK := 3.4
@@ -101,17 +101,19 @@ func visibility() -> float:
 	return clampf(seen * (1.25 if velocity.length() > 4.5 else 1.0), 0.2, 1.0)
 
 
-func take_hit(damage: float, at: Vector3) -> void:
+func take_hit(damage: float, at: Vector3, from: Vector3) -> void:
 	if not active:
 		return
 	var height := at.y - global_position.y
 	var head := height > (1.05 if crouching else 1.5)
+	hurt.emit(from)
 	_wound(damage * (1.6 if head else (0.6 if height < 0.75 else 1.0)))
 	bleeding = minf(bleeding + 1.2, 3.6)
 
 
-func claw(damage: float) -> void:
+func claw(damage: float, from: Vector3) -> void:
 	if active:
+		hurt.emit(from)
 		_wound(damage)
 		bleeding = minf(bleeding + 0.5, 3.6)
 
@@ -144,11 +146,12 @@ func pick_up(rounds: int) -> bool:
 
 
 func to_save() -> Dictionary:
-	return {"health": health, "bandages": bandages, "loaded": loaded, "mags": mags}
+	return {"health": health, "bleeding": bleeding, "bandages": bandages, "loaded": loaded, "mags": mags}
 
 
 func from_save(data: Dictionary) -> void:
 	health = clampf(float(data.get("health", 100.0)), 20.0, 100.0)
+	bleeding = clampf(float(data.get("bleeding", 0.0)), 0.0, 3.6)
 	bandages = clampi(int(data.get("bandages", 2)), 0, MAX_BANDAGES)
 	loaded = clampi(int(data.get("loaded", MAGAZINE)), 0, MAGAZINE)
 	mags.clear()
@@ -221,7 +224,6 @@ func _wound(amount: float, loud := true) -> void:
 		healing = 0.0
 		_kick += Vector2(randf_range(-0.05, 0.05), 0.06)
 		Sfx.play("hurt", -3.0)
-		hurt.emit()
 	if health <= 0.0:
 		health = 0.0
 		active = false
@@ -273,7 +275,7 @@ func _fight(delta: float) -> void:
 		loaded -= 1
 		var spread := (0.0015 if aiming else 0.016) + (1.0 - stamina) * 0.006 + velocity.length() * 0.0012
 		var direction := forward() + _camera.global_basis.x * randf_range(-spread, spread) + _camera.global_basis.y * randf_range(-spread, spread)
-		bullets.fire(eye() + forward() * 0.35, direction, DAMAGE, self)
+		bullets.fire(eye() + forward() * 0.35, direction, DAMAGE, self, true)
 		_kick += Vector2(randf_range(-0.006, 0.006), 0.017 if aiming else 0.026)
 		_flash.light_energy = 6.0
 		_gun.position.z += 0.05
@@ -289,7 +291,7 @@ func _strike() -> void:
 	var query := PhysicsRayQueryParameters3D.create(eye(), eye() + forward() * STRIKE_REACH, 1 | 4, [get_rid()])
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	if hit and hit.collider.has_method("take_hit"):
-		hit.collider.take_hit(STRIKE_DAMAGE, hit.position)
+		hit.collider.take_hit(STRIKE_DAMAGE, hit.position, global_position)
 
 
 # The partly used magazine goes back on the belt, as it would on a real one.
@@ -331,14 +333,14 @@ func _build_gun() -> void:
 	_camera.add_child(_gun)
 	_gun.position = Vector3(0.2, -0.24, -0.5)
 	var steel := StandardMaterial3D.new()
-	steel.albedo_color = Color("2a2e35")
+	steel.albedo_color = Color("565d68")
 	steel.metallic = 0.7
 	steel.roughness = 0.38
 	var grip := StandardMaterial3D.new()
-	grip.albedo_color = Color("15171b")
+	grip.albedo_color = Color("2b2f36")
 	grip.roughness = 0.9
 	var glove := StandardMaterial3D.new()
-	glove.albedo_color = Color("33383f")
+	glove.albedo_color = Color("4d545e")
 	glove.roughness = 0.95
 	var dot := StandardMaterial3D.new()
 	dot.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -365,3 +367,9 @@ func _build_gun() -> void:
 	_flash.omni_range = 9.0
 	_flash.position = Vector3(0, 0.02, -0.75)
 	_gun.add_child(_flash)
+	var fill := OmniLight3D.new()
+	fill.light_color = Color("a9bfe0")
+	fill.light_energy = 0.5
+	fill.omni_range = 1.6
+	fill.position = Vector3(-0.3, 0.35, 0.2)
+	_camera.add_child(fill)

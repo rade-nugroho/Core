@@ -7,6 +7,7 @@ const TURN_LIMIT := 420.0
 const WORLD_LIMIT := 2400.0
 const MAX_DEATHS := 15
 const ACTIONS := ["forward", "back", "left", "right", "sprint", "fire", "aim", "interact", "reload", "heal", "warden"]
+const TAPS := ["reload", "heal", "warden"]
 
 var main: Node
 var habit: Array
@@ -21,6 +22,7 @@ var repath := 0.0
 var still := 0.0
 var last_at := Vector3.ZERO
 var dodge := 0.0
+var tapped := []
 
 
 func _initialize() -> void:
@@ -43,8 +45,10 @@ func _physics_process(delta: float) -> bool:
 		return false
 	clock += delta
 	turn_clock += delta
+	var pressed := ACTIONS.filter(func(action: String) -> bool: return Input.is_action_pressed(action))
 	for action in ACTIONS:
 		Input.action_release(action)
+	tapped = pressed.filter(func(action: String) -> bool: return action in TAPS)
 	var mark := "%d/%d" % [main.phase, main.story.turn if main.story else 0]
 	if mark != last_mark:
 		last_mark = mark
@@ -53,6 +57,8 @@ func _physics_process(delta: float) -> bool:
 		return _end("TERLALU LAMA di %s: %.0f menit, jatuh %d kali" % [mark, clock / 60.0, deaths])
 	if turn_clock > TURN_LIMIT:
 		var at: Vector3 = main.player.global_position
+		var player: CharacterBody3D = main.player
+		print("darah %.0f, luka %.1f, perban %d, peluru %d %s, isi %.1f, balut %.1f, arah %.2f, jalur %s, musuh terlihat %s, senjata turun %s, tombol %s" % [player.health, player.bleeding, player.bandages, player.loaded, player.mags, player.reloading, player.healing, player.rotation.y, path.slice(0, 4), _visible_enemy(player), player.weapon_lowered, pressed])
 		return _end("MACET di %s, posisi %s, tujuan %s" % [mark, at, main.site_center])
 	if main.phase == main.Phase.ENDING:
 		return _check_ending()
@@ -70,12 +76,12 @@ func _act(delta: float) -> void:
 		_fight(player, foe)
 		return
 	if player.bleeding > 0.0 and player.bandages > 0:
-		Input.action_press("heal")
+		_tap("heal")
 		return
 	if player.healing > 0.0:
 		return
 	if player.loaded < 10 and not player.mags.is_empty() and player.reloading <= 0.0:
-		Input.action_press("reload")
+		_tap("reload")
 	if main.phase == main.Phase.TRAVEL:
 		_pursue_choice(player, delta)
 	elif main.phase == main.Phase.FINALE:
@@ -90,6 +96,7 @@ func _pursue_choice(player: CharacterBody3D, delta: float) -> void:
 		var chest := person.global_position + Vector3.UP * 1.25
 		if player.eye().distance_to(chest) < 12.0 and _clear(player.eye(), chest):
 			player.face(chest)
+			_step_aside(player)
 			Input.action_press("aim")
 			if player.aiming and player.loaded > 0:
 				Input.action_press("fire")
@@ -136,13 +143,26 @@ func _fight(player: CharacterBody3D, foe: Node3D) -> void:
 	var distance: float = player.eye().distance_to(chest)
 	chest.y += 0.5 * 9.8 * pow(distance / 380.0, 2.0)
 	player.face(chest + Vector3(randf_range(-0.2, 0.2), randf_range(-0.2, 0.2), randf_range(-0.2, 0.2)))
+	_step_aside(player)
 	Input.action_press("aim")
 	if OS.get_environment("BOT_WARDEN") == "1" and main._assist_rest <= 0.0:
-		Input.action_press("warden")
+		_tap("warden")
 	if player.loaded == 0 and player.reloading <= 0.0:
-		Input.action_press("reload")
+		_tap("reload")
 	elif player.aiming and (distance < 12.0 or fmod(clock, 0.5) < 0.2) or player.loaded == 0:
 		Input.action_press("fire")
+
+
+# These keys act on a fresh press, so let go for a frame before pressing again.
+func _tap(action: String) -> void:
+	if action not in tapped:
+		Input.action_press(action)
+
+
+# A bystander in the line of fire lowers the weapon, so move like a person would.
+func _step_aside(player: CharacterBody3D) -> void:
+	if player.weapon_lowered:
+		Input.action_press("left" if fmod(clock, 8.0) < 4.0 else "right")
 
 
 func _visible_enemy(player: CharacterBody3D) -> Node3D:

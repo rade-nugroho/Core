@@ -8,6 +8,7 @@ const Body := preload("res://actors/body.gd")
 var title := ""
 var target_hint := ""
 var wander: Array[Vector3] = []
+var can_fall := func() -> bool: return true
 
 var _body: Node3D
 var _agent: NavigationAgent3D
@@ -39,8 +40,8 @@ func is_protected() -> bool:
 	return target_hint.is_empty()
 
 
-func take_hit(_damage: float, at: Vector3) -> void:
-	if _down or is_protected():
+func take_hit(_damage: float, at: Vector3, _from: Vector3) -> void:
+	if _down or is_protected() or not can_fall.call():
 		return
 	_down = true
 	collision_layer = 0
