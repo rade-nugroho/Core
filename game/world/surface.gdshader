@@ -9,9 +9,9 @@ uniform float power = 1.0;
 uniform float wetness = 0.5;
 // 0 finished, 1 UV checker, 2 surface direction, 3 roughness. Used by the 3D studio.
 uniform int view = 0;
-instance uniform vec3 cloth : source_color = vec3(1.0);
-instance uniform vec3 accent : source_color = vec3(1.0);
-instance uniform vec3 skin : source_color = vec3(1.0);
+instance uniform vec3 cloth : source_color, instance_index(0) = vec3(1.0);
+instance uniform vec3 accent : source_color, instance_index(4) = vec3(1.0);
+instance uniform vec3 skin : source_color, instance_index(1) = vec3(1.0);
 
 varying vec3 at;
 varying vec3 up;

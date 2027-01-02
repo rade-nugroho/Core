@@ -42,7 +42,17 @@ Progress is saved after every decision. A choice cannot be undone.
 
 ## 3D studio
 
-Choose Studio 3D on the title screen to look at the characters, the rifle, and the vehicles. It can show a wireframe overlay, a UV checker, the normal map, and roughness. It also has switches for each of the three lights, soft shadows, depth of field, foot IK, and the bones, and sliders for the facial blend shapes.
+Choose Studio 3D on the title screen to look at the characters, the rifle, and the vehicles. It can show a wireframe overlay, a UV checker, the normal map, and roughness. It also has switches for each of the three lights, soft shadows, depth of field, foot IK, and the bones, and sliders for expressions and face shapes.
+
+## Rebuild the characters
+
+Heads, hair, and clothes are made by scripts, and the results are in `game/models`. Clothes are folded by a cloth simulation. You only need this to change them. It needs [Blender](https://www.blender.org/) 5.2:
+
+```sh
+tools/models/build.sh
+```
+
+The fabric patterns come from `python3 tools/models/fabrics.py game/textures/fabrics.png`, which needs numpy and Pillow.
 
 ## Build the Mac app
 
@@ -76,12 +86,13 @@ This runs the story rules, saving and resuming, the character rig, the studio, a
 | `game/studio.gd` | The 3D studio |
 | `game/ui/` | Screen text and menus |
 | `game/sfx.gd` | Every sound, synthesized at startup |
+| `tools/models/` | Scripts that make the characters in Blender |
 | `factory/specs/` | Work queue: `inbox` is waiting, `active` is built and waiting for acceptance |
 
 ## Known limits
 
 - The world is one district, not a full city.
-- Every model and texture is built in code. There are no scanned or hand-modeled characters, and no recorded voices.
+- Every model and texture is made by scripts in this repository. There are no scanned people, motion capture, or recorded voices.
 - Ray tracing covers the reflections of buildings in wet streets. It runs in a shader, because Godot 4.8 does not support hardware ray tracing on macOS. People, cars, and signs are reflected only while they are on screen.
 - On large windows the 3D picture is drawn with at most 1080 lines and enlarged. Settings has a full resolution switch.
 - Keyboard and mouse only.

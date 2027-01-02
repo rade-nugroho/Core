@@ -10,12 +10,12 @@ var rim := SpotLight3D.new()
 
 
 func _init(rim_color: Color) -> void:
-	_place(key, Vector3(-1.5, 2.6, -2.2), Color("ffd9b0"), 3.2)
-	_place(rim, Vector3(1.1, 2.5, 1.9), rim_color, 7.0)
+	_place(key, Vector3(-1.5, 2.6, -2.2), Color("ffd9b0"), 1.5)
+	_place(rim, Vector3(1.1, 2.5, 1.9), rim_color, 3.2)
 	key.shadow_enabled = true
 	key.shadow_blur = 1.5
 	fill.light_color = Color("8fb4e8")
-	fill.light_energy = 0.55
+	fill.light_energy = 0.3
 	fill.omni_range = 4.5
 	fill.position = Vector3(2.0, 1.5, -1.6)
 	fill.light_cull_mask = Body.CHARACTER_LAYER

@@ -66,6 +66,8 @@ func mesh() -> ArrayMesh:
 
 
 func arrays() -> Array:
+	if _joined[Mesh.ARRAY_VERTEX].is_empty():
+		return []
 	return _with_tangents().commit_to_arrays()
 
 

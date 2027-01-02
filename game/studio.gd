@@ -2,7 +2,6 @@ extends Node3D
 
 # A turntable for looking at the game's models and at how they are drawn.
 const Body := preload("res://actors/body.gd")
-const Head := preload("res://actors/head.gd")
 const Rifle := preload("res://actors/rifle.gd")
 const Shape := preload("res://world/shape.gd")
 const Looks := preload("res://world/looks.gd")
@@ -132,12 +131,21 @@ func _light_for(size: float) -> void:
 
 ## Applies the chosen view to every part of the model.
 func _dress() -> void:
-	surface.set_shader_parameter("view", _view)
 	for part: MeshInstance3D in _stand.find_children("*", "MeshInstance3D", true, false):
 		part.layers = 1 | Body.CHARACTER_LAYER
 		part.material_overlay = _wire if _wired else null
-		if part.material_override == null or part.material_override.shader == surface.shader or _view > 0:
+		if body == null:
 			part.material_override = surface
+		for material in _materials(part):
+			material.set_shader_parameter("view", _view)
+
+
+# People share their materials with the game, so the view is put back when the studio closes.
+func _materials(part: MeshInstance3D) -> Array:
+	var found := [part.material_override]
+	for i in part.get_surface_override_material_count():
+		found.append(part.get_surface_override_material(i))
+	return found.filter(func(material: Material) -> bool: return material is ShaderMaterial)
 
 
 func _build_stage() -> void:
@@ -269,6 +277,8 @@ func _build_panel() -> void:
 
 
 func _exit_tree() -> void:
+	_view = 0
+	_dress()
 	RenderingServer.positional_soft_shadow_filter_set_quality(ProjectSettings.get_setting("rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality"))
 
 
@@ -297,9 +307,13 @@ func _fill_options() -> void:
 	_switch(_options, "Angkat senjata", false, func(on: bool) -> void: body.raised = on)
 	_label(_options, "Blendshape wajah", 14, Hud.GOLD)
 	_switch(_options, "Dekati wajah", _close_up, _look_close)
-	for i in Head.EXPRESSIONS.size():
-		var name: String = Head.EXPRESSIONS[i]
+	for i in Body.EXPRESSIONS.size():
+		var name: String = Body.EXPRESSIONS[i]
 		_slide(_options, ["Kedip", "Rahang", "Senyum", "Marah"][i], 1.0, func(value: float) -> void: body.mood[name] = value)
+	_label(_options, "Bentuk wajah", 14, Hud.GOLD)
+	for i in Body.FACES.size():
+		var index: int = body._face.find_blend_shape_by_name(Body.FACES[i])
+		_slide(_options, ["Lebar", "Hidung", "Lembut", "Berisi", "Tua"][i], 1.0, func(value: float) -> void: body._face.set_blend_shape_value(index, value))
 	_look_close(_close_up)
 
 

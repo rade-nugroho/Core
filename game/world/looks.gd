@@ -2,6 +2,42 @@ extends RefCounted
 
 # Materials and generated textures for everything that Shape builds.
 static var _maps := {}
+static var _person := {}
+
+
+## The shared material for a part of a person: "skin", "eye", "teeth", "hair", "fringe", or "cloth".
+static func person(part: String) -> Material:
+	if not _person.has(part):
+		_person[part] = _make_person(part)
+	return _person[part]
+
+
+static func _make_person(part: String) -> ShaderMaterial:
+	surface(0.0)
+	var material := ShaderMaterial.new()
+	material.shader = load("res://actors/%s.gdshader" % {"fringe": "hair", "teeth": "skin"}.get(part, part))
+	material.set_shader_parameter("wear", _maps["wear"])
+	material.set_shader_parameter("grit", _maps["grit"])
+	if part == "fringe":
+		material.set_shader_parameter("solid", 1.0)
+	elif part == "cloth":
+		material.set_shader_parameter("fabrics", _fabrics())
+	return material
+
+
+static func _fabrics() -> Texture2DArray:
+	var sheet: Image = load("res://textures/fabrics.png").get_image()
+	if sheet.is_compressed():
+		sheet.decompress()
+	var slices: Array[Image] = []
+	for i in sheet.get_height() / sheet.get_width():
+		var slice := sheet.get_region(Rect2i(0, i * sheet.get_width(), sheet.get_width(), sheet.get_width()))
+		slice.clear_mipmaps()
+		slice.generate_mipmaps()
+		slices.append(slice)
+	var made := Texture2DArray.new()
+	made.create_from_images(slices)
+	return made
 
 
 static func surface(wetness: float) -> ShaderMaterial:

@@ -140,13 +140,16 @@ func _check_figures() -> void:
 		var body: Node3D = Body.new()
 		place.add_child(body)
 		body.build(Color.WHITE, Color.WHITE, kind)
-		var figure: MeshInstance3D = body.skeleton().get_child(0)
-		var weights: PackedFloat32Array = figure.mesh.surface_get_arrays(0)[Mesh.ARRAY_WEIGHTS]
-		var even := true
-		for i in range(0, weights.size(), 4):
-			even = even and absf(weights[i] + weights[i + 1] + weights[i + 2] + weights[i + 3] - 1.0) < 0.01
-		_expect(even and not weights.is_empty(), "bobot tulang tidak berjumlah satu: " + kind)
-		_expect(body._face.mesh.get_blend_shape_count() == 4, "wajah kehilangan ekspresi: " + kind)
+		for figure: MeshInstance3D in body.skeleton().get_children().filter(func(node: Node) -> bool: return node is MeshInstance3D):
+			_expect(figure.skin != null and figure.skin.get_bind_count() == Body.RIG.size(), "model tidak menempel ke tulang: " + kind)
+			for surface in figure.mesh.get_surface_count():
+				var weights: PackedFloat32Array = figure.mesh.surface_get_arrays(surface)[Mesh.ARRAY_WEIGHTS]
+				var even := true
+				for i in range(0, weights.size(), 4):
+					even = even and absf(weights[i] + weights[i + 1] + weights[i + 2] + weights[i + 3] - 1.0) < 0.01
+				_expect(even and not weights.is_empty(), "bobot tulang tidak berjumlah satu: " + kind)
+		for name: String in Body.EXPRESSIONS + Body.FACES:
+			_expect(body._face.find_blend_shape_by_name(name) >= 0, "wajah kehilangan bentuk %s: %s" % [name, kind])
 		for ankle: Vector3 in [Vector3(0.1, 0.085, 0.0), Vector3(0.1, 0.3, -0.25), Vector3(0.08, 0.15, 0.3)]:
 			body._step(1, ankle, 0.0)
 			var foot: Vector3 = body.skeleton().get_bone_global_pose(Body.Bone.FOOT_R).origin

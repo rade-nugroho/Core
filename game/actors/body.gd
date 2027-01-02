@@ -1,11 +1,10 @@
 extends Node3D
 
-# A clothed human figure. The body is one mesh skinned to a skeleton with linear blend weights,
-# and the legs and arms are posed with two-bone IK. Meshes are built once for each kind.
+# A clothed human figure, skinned to a skeleton with linear blend weights and posed with two-bone IK.
+# Clothes, heads, and hair come from res://models, which tools/models/build.sh makes. Armor and implants are built here.
 const Shape := preload("res://world/shape.gd")
 const Looks := preload("res://world/looks.gd")
 const Rifle := preload("res://actors/rifle.gd")
-const Head := preload("res://actors/head.gd")
 const HIP := 0.9
 const THIGH := 0.42
 const SHIN := 0.395
@@ -14,6 +13,12 @@ const UPPER_ARM := 0.28
 const FOREARM := 0.27
 const LOOKS := ["jacket", "coat", "umbrella", "long", "hood"]
 const SKINS := [Color("c98f6e"), Color("8a5a3f"), Color("e0b291"), Color("5f3c2a"), Color("a97452")]
+const HAIRS := [Color("120d0b"), Color("1d130e"), Color("35231a"), Color("0b0a0a"), Color("5b5550"), Color("4a2c1b")]
+const IRISES := [Color("3a1f10"), Color("2a160c"), Color("5a3a1a"), Color("3f4a3a"), Color("46606e")]
+# The first four are also the names that `mood` uses.
+const EXPRESSIONS := ["blink", "jaw", "smile", "frown"]
+const FACES := ["broad", "nose", "soft", "full", "age"]
+const HAIRCUTS := {"jacket": "cap", "coat": "short", "umbrella": "short", "long": "long", "hollow": "wisps", "ghost": "short"}
 const CHARACTER_LAYER := 2
 const IK_RANGE := 25.0
 
@@ -27,15 +32,16 @@ const RIG := [
 	[1, Vector3(-0.2, 0.35, 0)], [9, Vector3(0, -UPPER_ARM, 0)], [1, Vector3(0.2, 0.35, 0)], [11, Vector3(0, -UPPER_ARM, 0)],
 ]
 
-static var _meshes := {}
-static var _surface: ShaderMaterial
+static var _models := {}
+static var _gear := {}
 static var _ghost: ShaderMaterial
+static var _hard: ShaderMaterial
 
 ## Soldiers bring the rifle up when this is true.
 var raised := false
 ## Moves the mouth as if speaking.
 var talking := false
-## Holds an expression, by the names in head.gd. Blinking is automatic.
+## Holds an expression, by the names in EXPRESSIONS. Blinking is automatic.
 var mood := {}
 ## The head turns toward this point when it is in front of the body.
 var watching := Vector3.INF
@@ -43,7 +49,7 @@ var foot_ik := true
 
 var _kind := ""
 var _skeleton := Skeleton3D.new()
-var _face := MeshInstance3D.new()
+var _face: MeshInstance3D
 var _gun: Node3D
 var _gun_place := Transform3D.IDENTITY
 var _cycle := randf()
@@ -60,47 +66,96 @@ var _gaze := Vector2.ZERO
 ## Kinds: "soldier", "hollow", "ghost", or one of LOOKS.
 func build(cloth: Color, accent: Color, kind: String) -> void:
 	_kind = kind
-	if _surface == null:
-		_surface = Looks.surface(0.5)
-		_ghost = ShaderMaterial.new()
-		_ghost.shader = preload("res://actors/ghost.gdshader")
-	if not _meshes.has(kind):
-		_meshes[kind] = [_skinned_mesh(kind), _headwear(kind)]
+	if _hard == null:
+		_hard = Looks.surface(0.5)
 	for i in RIG.size():
 		_skeleton.add_bone(Bone.keys()[i])
 		_skeleton.set_bone_parent(i, RIG[i][0])
 		_skeleton.set_bone_rest(i, Transform3D(Basis.IDENTITY, RIG[i][1]))
 	_skeleton.reset_bone_poses()
 	add_child(_skeleton)
-	var skin: Color = {"hollow": Color("aab39f"), "ghost": Color.WHITE}.get(kind, SKINS[randi() % SKINS.size()])
-	var figure := MeshInstance3D.new()
-	figure.mesh = _meshes[kind][0]
-	figure.skin = _skeleton.create_skin_from_rest_transforms()
-	_skeleton.add_child(figure)
-	figure.skeleton = NodePath("..")
-	var neck := _holder(Bone.HEAD)
-	_face.mesh = Head.mesh()
-	neck.add_child(_face)
-	var hat := MeshInstance3D.new()
-	hat.mesh = _meshes[kind][1]
-	neck.add_child(hat)
-	var pieces: Array[MeshInstance3D] = [figure, _face, hat]
+	_face = _wear("head")
+	# A mask and helmet cover the whole head.
+	_face.visible = kind != "soldier"
+	_wear("coat" if kind == "ghost" else kind)
+	if HAIRCUTS.has(kind):
+		_wear("hair_" + HAIRCUTS[kind])
+	if kind in ["soldier", "hollow"]:
+		_attach_gear(kind)
 	if kind in ["soldier", "umbrella"]:
 		_gun = MeshInstance3D.new()
 		_gun.mesh = Rifle.mesh() if kind == "soldier" else _umbrella_mesh()
+		_gun.material_override = _hard
 		_holder(Bone.CHEST).add_child(_gun)
-		pieces.append(_gun)
-	for piece in pieces:
-		piece.material_override = _ghost if kind == "ghost" else _surface
-		piece.layers = 1 | CHARACTER_LAYER
-		piece.set_instance_shader_parameter("cloth", cloth)
-		piece.set_instance_shader_parameter("accent", accent)
-		piece.set_instance_shader_parameter("skin", skin)
+	_paint(cloth, accent)
+	_shape_face()
 	if kind == "hollow":
 		mood = {"frown": 0.9, "jaw": 0.35}
 	elif kind == "soldier":
 		mood = {"frown": 0.6}
 	animate(0.0, 0.0)
+
+
+# Hangs one model from res://models on the skeleton.
+func _wear(model: String) -> MeshInstance3D:
+	if not _models.has(model):
+		var scene: Node = load("res://models/%s.glb" % model).instantiate()
+		var source: MeshInstance3D = scene.find_children("*", "MeshInstance3D", true, false)[0]
+		_models[model] = [source.mesh, source.skin]
+		scene.free()
+	var piece := MeshInstance3D.new()
+	piece.mesh = _models[model][0]
+	piece.skin = _models[model][1]
+	_skeleton.add_child(piece)
+	piece.skeleton = NodePath("..")
+	for i in piece.mesh.get_surface_count():
+		piece.set_surface_override_material(i, Looks.person(piece.mesh.surface_get_material(i).resource_name))
+	return piece
+
+
+func _attach_gear(kind: String) -> void:
+	if not _gear.has(kind):
+		_gear[kind] = [_skinned_mesh(kind), _headgear(kind)]
+	var worn := MeshInstance3D.new()
+	worn.mesh = _gear[kind][0]
+	worn.skin = _skeleton.create_skin_from_rest_transforms()
+	worn.material_override = _hard
+	_skeleton.add_child(worn)
+	worn.skeleton = NodePath("..")
+	var hat := MeshInstance3D.new()
+	hat.mesh = _gear[kind][1]
+	hat.material_override = _hard
+	_holder(Bone.HEAD).add_child(hat)
+
+
+func _paint(cloth: Color, accent: Color) -> void:
+	if _kind == "ghost" and _ghost == null:
+		_ghost = ShaderMaterial.new()
+		_ghost.shader = preload("res://actors/ghost.gdshader")
+	var tone := randi() % SKINS.size()
+	var look := {
+		"cloth": cloth, "accent": accent, "skin": SKINS[tone], "hair": HAIRS[randi() % (4 if tone in [1, 3] else HAIRS.size())],
+		"iris": IRISES[randi() % (2 if tone in [1, 3] else IRISES.size())], "beard": 0.0 if _kind == "long" else [0.0, 0.25, 0.6, 1.0].pick_random(), "bald": 0.0, "shine": 0.0,
+	}
+	if _kind == "hollow":
+		look.merge({"skin": Color("a3ab9a"), "iris": accent, "shine": 2.5, "bald": 0.6, "beard": 0.3}, true)
+	for piece: MeshInstance3D in _skeleton.find_children("*", "MeshInstance3D", true, false):
+		piece.layers = 1 | CHARACTER_LAYER
+		if _ghost and _kind == "ghost":
+			piece.material_override = _ghost
+		for name: String in look:
+			piece.set_instance_shader_parameter(name, look[name])
+
+
+# Nobody shares a face: each one is a different mix of the same five shapes.
+func _shape_face() -> void:
+	var mix := {"broad": randf_range(-0.7, 0.45), "nose": randf_range(-0.6, 1.0), "soft": randf_range(-0.2, 0.35), "full": randf_range(-0.5, 0.8), "age": randf_range(0.0, 0.8)}
+	if _kind == "long":
+		mix.merge({"broad": randf_range(-0.6, 0.0), "nose": randf_range(-0.7, 0.2), "soft": randf_range(0.8, 1.1), "age": randf_range(0.0, 0.35)}, true)
+	elif _kind == "hollow":
+		mix.merge({"full": -0.9, "age": 1.0}, true)
+	for name: String in mix:
+		_face.set_blend_shape_value(_face.find_blend_shape_by_name(name), mix[name])
 
 
 func skeleton() -> Skeleton3D:
@@ -178,8 +233,8 @@ func fall() -> void:
 	if _gun:
 		tween.tween_property(_gun, "position", Vector3(0.5, -0.05, -0.06 if back else 0.02), 0.5)
 		tween.tween_property(_gun, "rotation", Vector3(1.5, 0.3, 1.5), 0.5)
-	_face.set_blend_shape_value(0, 1.0)
-	_face.set_blend_shape_value(1, 0.3)
+	_face.set_blend_shape_value(_face.find_blend_shape_by_name("blink"), 0.8)
+	_face.set_blend_shape_value(_face.find_blend_shape_by_name("jaw"), 0.3)
 
 
 ## Crouches with both hands over the head.
@@ -326,11 +381,13 @@ func _express(delta: float) -> void:
 	if talking:
 		goal["jaw"] = absf(sin(_time * 9.0) * sin(_time * 3.7)) * 0.65
 		goal["smile"] = 0.15 + 0.15 * sin(_time * 1.3)
+	# Resting lids cover the top of the iris.
+	goal["blink"] = maxf(goal.get("blink", 0.0), 0.12)
 	if _next_blink < 0.0:
 		goal["blink"] = sin(clampf(-_next_blink / 0.16, 0.0, 1.0) * PI)
-	for i in Head.EXPRESSIONS.size():
-		var name: String = Head.EXPRESSIONS[i]
-		_face.set_blend_shape_value(i, lerpf(_face.get_blend_shape_value(i), goal.get(name, 0.0), minf(delta * (40.0 if name == "blink" else 14.0), 1.0)))
+	for name: String in EXPRESSIONS:
+		var index := _face.find_blend_shape_by_name(name)
+		_face.set_blend_shape_value(index, lerpf(_face.get_blend_shape_value(index), goal.get(name, 0.0), minf(delta * (40.0 if name == "blink" else 14.0), 1.0)))
 	_feeling = {}
 
 
@@ -341,7 +398,7 @@ func _holder(bone: int) -> BoneAttachment3D:
 	return holder
 
 
-# Joins torso, legs, and arms into one surface. Each point follows up to four bones, blended across the joints.
+# Joins the hard pieces worn on the torso, legs, and arms into one surface.
 func _skinned_mesh(kind: String) -> ArrayMesh:
 	var joined := []
 	joined.resize(Mesh.ARRAY_MAX)
@@ -357,6 +414,8 @@ func _skinned_mesh(kind: String) -> ArrayMesh:
 	var leg := _leg_arrays(kind)
 	for part: Array in [[_torso_arrays(kind), Vector3(0, HIP, 0), _torso_weights], [leg, Vector3(-0.095, HIP, 0), _leg_weights.bind(Bone.THIGH_L)], [leg, Vector3(0.095, HIP, 0), _leg_weights.bind(Bone.THIGH_R)], [_arm_arrays(kind, -1.0), Vector3(-0.2, HIP + 0.47, 0), _arm_weights.bind(Bone.ARM_L)], [_arm_arrays(kind, 1.0), Vector3(0.2, HIP + 0.47, 0), _arm_weights.bind(Bone.ARM_R)]]:
 		var arrays: Array = part[0]
+		if arrays.is_empty():
+			continue
 		var base: int = joined[Mesh.ARRAY_VERTEX].size()
 		for point: Vector3 in arrays[Mesh.ARRAY_VERTEX]:
 			joined[Mesh.ARRAY_VERTEX].append(point + part[1])
@@ -400,20 +459,8 @@ func _arm_weights(at: Vector3, arm: int) -> Dictionary:
 func _torso_arrays(kind: String) -> Array:
 	var s := Shape.new()
 	s.paint(Color(0.9, 0.9, 0.9), 0.85, 0.0, 0.0, Shape.Dye.CLOTH)
-	var chest := [[-0.1, 0.16, 0.115], [0.0, 0.17, 0.12], [0.1, 0.155, 0.11], [0.2, 0.162, 0.113, -0.004], [0.32, 0.188, 0.124, -0.006], [0.42, 0.202, 0.118, 0.0], [0.48, 0.19, 0.1, 0.006], [0.53, 0.135, 0.08, 0.01], [0.575, 0.075, 0.066, 0.008]]
 	match kind:
-		"coat", "umbrella", "ghost":
-			s.loft([[-0.52, 0.235, 0.2], [-0.3, 0.215, 0.175], [-0.1, 0.19, 0.145], [0.06, 0.172, 0.13], [0.2, 0.178, 0.13, -0.004], [0.34, 0.2, 0.138, -0.006], [0.42, 0.21, 0.13], [0.485, 0.19, 0.106, 0.006], [0.54, 0.125, 0.085, 0.01]], Transform3D.IDENTITY, 20)
-			s.paint(Color(0.6, 0.6, 0.6), 0.8, 0.0, 0.0, Shape.Dye.CLOTH)
-			s.box(Vector3(0.36, 0.035, 0.28), Vector3(0, 0.06, 0), 0.012)
-			for i in 4:
-				s.ball(Vector3(0.011, 0.011, 0.006), Vector3(0.03, 0.12 + i * 0.075, -0.133 - 0.003 * i), 10)
-			for side: float in [-1.0, 1.0]:
-				s.box(Vector3(0.07, 0.15, 0.014), Vector3(side * 0.05, 0.43, -0.121), 0.006, Basis(Vector3.BACK, side * 0.42) * Basis(Vector3.RIGHT, 0.22))
-				s.box(Vector3(0.1, 0.022, 0.018), Vector3(side * 0.115, -0.07, -0.135), 0.005)
-			s.loft([[0.5, 0.098, 0.09, 0.012], [0.59, 0.088, 0.088, 0.018]], Transform3D.IDENTITY, 14)
 		"soldier":
-			s.loft(chest, Transform3D.IDENTITY, 18)
 			s.paint(Color(0.55, 0.55, 0.55), 0.9, 0.0, 0.0, Shape.Dye.CLOTH)
 			s.loft([[0.09, 0.172, 0.14, -0.004], [0.12, 0.19, 0.157, -0.004], [0.34, 0.2, 0.165, -0.004], [0.44, 0.17, 0.15, -0.002], [0.47, 0.14, 0.13]], Transform3D.IDENTITY, 20, 3.4)
 			for side: float in [-1.0, 1.0]:
@@ -435,11 +482,6 @@ func _torso_arrays(kind: String) -> Array:
 			s.box(Vector3(0.05, 0.012, 0.006), Vector3(0.09, 0.385, -0.17), 0.002)
 			s.box(Vector3(0.008, 0.16, 0.006), Vector3(0.1, 0.34, 0.282), 0.002)
 		"hollow":
-			s.loft([[-0.12, 0.165, 0.12], [0.0, 0.158, 0.11], [0.12, 0.135, 0.092], [0.22, 0.15, 0.1], [0.34, 0.175, 0.115], [0.42, 0.19, 0.112], [0.48, 0.17, 0.092, 0.006], [0.53, 0.105, 0.07, 0.01], [0.58, 0.06, 0.055, 0.008]], Transform3D.IDENTITY, 18)
-			s.paint(Color(0.9, 0.9, 0.9), 0.6, 0.0, 0.0, Shape.Dye.SKIN)
-			s.loft([[0.1, 0.1, 0.05, -0.06], [0.2, 0.11, 0.055, -0.065], [0.3, 0.1, 0.046, -0.072]], Transform3D.IDENTITY, 14)
-			for i in 4:
-				s.box(Vector3(0.17, 0.011, 0.02), Vector3(0, 0.19 + i * 0.045, -0.118), 0.005)
 			s.paint(Color("2a2d31"), 0.35, 0.8)
 			for i in 8:
 				s.box(Vector3(0.055, 0.035, 0.05), Vector3(0, 0.02 + i * 0.066, 0.098 + 0.012 * sin(i * 0.5)), 0.01)
@@ -449,56 +491,20 @@ func _torso_arrays(kind: String) -> Array:
 			for i in 7:
 				s.box(Vector3(0.02, 0.01, 0.012), Vector3(0, 0.053 + i * 0.066, 0.126), 0.003)
 			s.ball(Vector3(0.022, 0.03, 0.012), Vector3(0.05, 0.34, -0.126), 10)
-		_:
-			s.loft([[-0.14, 0.185, 0.14], [-0.1, 0.19, 0.146], [0.02, 0.182, 0.138], [0.15, 0.18, 0.132], [0.32, 0.198, 0.138, -0.004], [0.42, 0.208, 0.13], [0.485, 0.188, 0.106, 0.006], [0.54, 0.122, 0.084, 0.01], [0.575, 0.083, 0.076, 0.012], [0.61, 0.076, 0.073, 0.016]], Transform3D.IDENTITY, 18)
-			s.paint(Color(0.55, 0.55, 0.55), 0.85, 0.0, 0.0, Shape.Dye.CLOTH)
-			s.loft([[-0.16, 0.18, 0.136], [-0.1, 0.194, 0.15]], Transform3D.IDENTITY, 18)
-			s.box(Vector3(0.014, 0.44, 0.01), Vector3(0, 0.13, -0.141), 0.003)
-			for side: float in [-1.0, 1.0]:
-				s.box(Vector3(0.085, 0.1, 0.014), Vector3(side * 0.1, -0.01, -0.13), 0.006, Basis(Vector3.UP, side * -0.3))
-			s.box(Vector3(0.05, 0.5, 0.012), Vector3(0.0, 0.21, -0.139), 0.004, Basis(Vector3.BACK, 0.62))
-			s.box(Vector3(0.24, 0.17, 0.09), Vector3(0.17, -0.03, 0.1), 0.025, Basis(Vector3.UP, 0.7))
-			if kind == "hood":
-				s.loft([[0.46, 0.15, 0.1, 0.03], [0.55, 0.115, 0.1, 0.03]], Transform3D.IDENTITY, 16)
 	return s.arrays()
 
 
-func _headwear(kind: String) -> ArrayMesh:
+func _headgear(kind: String) -> ArrayMesh:
 	var s := Shape.new()
-	if kind in ["hollow", "ghost"]:
-		s.paint(Color.WHITE, 0.3, 0.0, 3.0, Shape.Dye.ACCENT)
-		for side: float in [-1.0, 1.0]:
-			s.ball(Vector3(0.006, 0.006, 0.003), Vector3(side * 0.031, 0.1485, -0.0855), 8)
-	match kind:
-		"soldier":
-			_helmet(s)
-		"hollow":
-			s.paint(Color("2a2d31"), 0.35, 0.8)
-			s.loft([[0.1, 0.05, 0.05, 0.05, 0.03], [0.2, 0.05, 0.065, 0.035, 0.034], [0.262, 0.03, 0.045, 0.02, 0.025]], Transform3D.IDENTITY, 12)
-			s.box(Vector3(0.06, 0.025, 0.03), Vector3(0, 0.06, -0.08), 0.008)
-			s.paint(Color.WHITE, 0.3, 0.0, 2.6, Shape.Dye.ACCENT)
-			s.box(Vector3(0.006, 0.05, 0.012), Vector3(0.081, 0.19, 0.03), 0.002)
-		"hood":
-			s.paint(Color(0.8, 0.8, 0.8), 0.9, 0.0, 0.0, Shape.Dye.CLOTH)
-			s.loft([[-0.05, 0.11, 0.1, 0.035], [0.04, 0.092, 0.092, 0.04], [0.12, 0.096, 0.1, 0.028], [0.2, 0.098, 0.116, 0.012], [0.255, 0.082, 0.1, 0.014], [0.29, 0.045, 0.06, 0.02], [0.3, 0.01, 0.015, 0.02]], Transform3D.IDENTITY, 18)
-			s.paint(Color("202328"), 0.8)
-			s.loft([[0.03, 0.05, 0.05, -0.045], [0.07, 0.066, 0.075, -0.03], [0.118, 0.07, 0.088, -0.016]], Transform3D.IDENTITY, 16)
-		"jacket":
-			s.paint(Color("3a3f4a"), 0.95, 0.0, 0.0, Shape.Dye.FABRIC)
-			s.loft([[0.178, 0.081, 0.104, 0.006], [0.2, 0.083, 0.106, 0.008], [0.235, 0.078, 0.099, 0.01], [0.262, 0.062, 0.078, 0.012], [0.28, 0.036, 0.046, 0.012], [0.287, 0.01, 0.014, 0.012]], Transform3D.IDENTITY, 28)
-			s.loft([[0.172, 0.083, 0.106, 0.006], [0.178, 0.087, 0.11, 0.006], [0.19, 0.088, 0.111, 0.006], [0.202, 0.087, 0.11, 0.007], [0.208, 0.082, 0.104, 0.007]], Transform3D.IDENTITY, 28)
-		_:
-			var long := kind == "long"
-			s.paint(Color("2b201a") if not kind == "ghost" else Color("dfe6f5"), 0.5, 0.0, 0.0, Shape.Dye.HAIR)
-			# The hairline is higher in front than behind, so the cap leans back.
-			s.loft([[-0.03, 0.084, 0.088], [-0.01, 0.0865, 0.1], [0.02, 0.085, 0.105], [0.05, 0.074, 0.092], [0.075, 0.05, 0.064], [0.088, 0.016, 0.022]], Transform3D(Basis(Vector3.RIGHT, 0.32), Vector3(0, 0.196, 0.012)), 28)
-			if long:
-				s.loft([[-0.16, 0.078, 0.022, 0.082], [-0.12, 0.088, 0.032, 0.076], [-0.02, 0.09, 0.045, 0.062], [0.08, 0.089, 0.062, 0.044], [0.16, 0.086, 0.07, 0.034], [0.22, 0.07, 0.06, 0.03]], Transform3D.IDENTITY, 28)
-			else:
-				s.loft([[0.075, 0.05, 0.03, 0.062], [0.1, 0.066, 0.045, 0.053], [0.14, 0.077, 0.058, 0.045], [0.19, 0.081, 0.068, 0.038], [0.23, 0.066, 0.06, 0.03]], Transform3D.IDENTITY, 28)
-	if not kind in ["soldier", "hollow", "ghost"]:
-		s.paint(Color.WHITE, 0.3, 0.0, 2.2, Shape.Dye.ACCENT)
-		s.box(Vector3(0.005, 0.026, 0.007), Vector3(0.069, 0.112, -0.03), 0.002)
+	if kind == "soldier":
+		_helmet(s)
+		return s.mesh()
+	s.paint(Color("2a2d31"), 0.35, 0.8)
+	s.loft([[0.12, 0.03, 0.045, 0.045, 0.052], [0.2, 0.036, 0.055, 0.03, 0.05], [0.266, 0.02, 0.035, 0.02, 0.03]], Transform3D.IDENTITY, 14)
+	s.pipe(Vector3(0.07, 0.15, 0.05), Vector3(0.045, -0.02, 0.07), 0.006, 0.006, 6)
+	s.pipe(Vector3(0.06, 0.12, 0.06), Vector3(0.02, -0.03, 0.075), 0.005, 0.005, 6)
+	s.paint(Color.WHITE, 0.3, 0.0, 2.6, Shape.Dye.ACCENT)
+	s.box(Vector3(0.006, 0.05, 0.012), Vector3(0.085, 0.19, 0.03), 0.002)
 	return s.mesh()
 
 
@@ -510,72 +516,35 @@ func _helmet(s: Shape) -> void:
 	for side: float in [-1.0, 1.0]:
 		s.box(Vector3(0.016, 0.024, 0.13), Vector3(side * 0.104, 0.19, 0.01), 0.005)
 		s.ball(Vector3(0.022, 0.04, 0.034), Vector3(side * 0.09, 0.125, 0.012), 10)
-		s.pipe(Vector3(side * 0.03, 0.082, -0.1), Vector3(side * 0.062, 0.066, -0.128), 0.021, 0.024, 10)
+		s.pipe(Vector3(side * 0.032, 0.076, -0.112), Vector3(side * 0.064, 0.06, -0.142), 0.021, 0.024, 10)
 	s.loft([[-0.06, 0.07, 0.07, 0.01], [0.0, 0.06, 0.062, 0.008], [0.06, 0.06, 0.064, 0.004]], Transform3D.IDENTITY, 16)
-	s.loft([[0.03, 0.045, 0.045, -0.055], [0.06, 0.064, 0.07, -0.04], [0.12, 0.072, 0.088, -0.02], [0.172, 0.08, 0.1, -0.006]], Transform3D.IDENTITY, 16)
-	s.box(Vector3(0.15, 0.05, 0.04), Vector3(0, 0.15, -0.094), 0.014)
+	s.loft([[0.014, 0.046, 0.046, -0.05], [0.05, 0.066, 0.078, -0.042], [0.11, 0.077, 0.1, -0.03], [0.172, 0.083, 0.107, -0.01]], Transform3D.IDENTITY, 22)
+	s.box(Vector3(0.15, 0.05, 0.04), Vector3(0, 0.15, -0.108), 0.014)
 	s.paint(Color.WHITE, 0.2, 0.0, 1.9, Shape.Dye.ACCENT)
-	s.box(Vector3(0.118, 0.014, 0.008), Vector3(0, 0.152, -0.115), 0.003)
+	s.box(Vector3(0.118, 0.014, 0.008), Vector3(0, 0.152, -0.129), 0.003)
 
 
 func _leg_arrays(kind: String) -> Array:
 	var s := Shape.new()
-	_trousers(s, kind)
-	var w: float = {"hollow": 0.86, "coat": 0.88, "umbrella": 0.88, "ghost": 0.88}.get(kind, 1.0)
-	s.loft([[-0.82, 0.05 * w, 0.056 * w, 0.008], [-0.78, 0.054 * w, 0.06 * w, 0.01], [-0.7, 0.056 * w, 0.063 * w, 0.014], [-0.6, 0.061 * w, 0.07 * w, 0.016], [-0.52, 0.06 * w, 0.066 * w, 0.008], [-0.47, 0.059 * w, 0.064 * w, 0.0], [-0.43, 0.06 * w, 0.066 * w, -0.004], [-0.39, 0.061 * w, 0.067 * w, -0.003], [-0.34, 0.065 * w, 0.07 * w], [-0.24, 0.074 * w, 0.081 * w], [-0.12, 0.085 * w, 0.094 * w], [-0.03, 0.09 * w, 0.102 * w], [0.05, 0.08, 0.092]], Transform3D.IDENTITY, 18)
 	if kind == "soldier":
-		s.paint(Color(0.4, 0.4, 0.4), 0.9, 0.0, 0.0, Shape.Dye.CLOTH)
-		s.box(Vector3(0.05, 0.13, 0.1), Vector3(0.0, -0.17, -0.075), 0.014)
 		s.paint(Color("25282d"), 0.6)
-		s.ball(Vector3(0.058, 0.07, 0.036), Vector3(0, -THIGH, -0.05), 12)
-	var bare := kind == "hollow"
-	s.paint(Color(0.85, 0.85, 0.85) if bare else Color("1f1d1e"), 0.5, 0.0, 0.0, Shape.Dye.SKIN if bare else Shape.Dye.NONE)
-	if bare:
-		s.loft([[-0.87, 0.036, 0.045, 0.0], [-0.81, 0.036, 0.042, 0.006], [-0.77, 0.04, 0.046, 0.008]], Transform3D.IDENTITY, 14)
-	else:
-		s.loft([[-0.86, 0.05, 0.066, -0.004], [-0.8, 0.055, 0.066, 0.002], [-0.7, 0.062, 0.07, 0.012], [-0.69, 0.056, 0.062, 0.012]], Transform3D.IDENTITY, 16)
-	s.loft([[-0.895, 0.046, 0.128, -0.05], [-0.865, 0.05, 0.13, -0.05], [-0.84, 0.045, 0.106, -0.034], [-0.81, 0.036, 0.06, -0.004]], Transform3D.IDENTITY, 18, 2.6)
-	s.paint(Color("0e0e0f"), 0.9)
-	s.loft([[-0.9, 0.05, 0.135, -0.05], [-0.882, 0.05, 0.135, -0.05]], Transform3D.IDENTITY, 18, 2.6)
+		s.ball(Vector3(0.062, 0.075, 0.034), Vector3(0, -THIGH, -0.062), 14)
+		s.box(Vector3(0.07, 0.05, 0.02), Vector3(0, -THIGH, -0.094), 0.009)
+		s.paint(Color("1b1d21"), 0.9)
+		for y: float in [-0.045, 0.045]:
+			s.loft([[y - 0.011 - THIGH, 0.082, 0.09], [y + 0.011 - THIGH, 0.083, 0.091]], Transform3D.IDENTITY, 20)
 	return s.arrays()
-
-
-func _trousers(s: Shape, kind: String) -> void:
-	if kind in ["soldier", "ghost"]:
-		s.paint(Color(0.75, 0.75, 0.75), 0.9, 0.0, 0.0, Shape.Dye.CLOTH)
-	else:
-		s.paint(Color("2b2d33") if kind != "jacket" else Color("343a4a"), 0.9)
 
 
 func _arm_arrays(kind: String, side: float) -> Array:
 	var s := Shape.new()
-	var bare := kind == "hollow"
-	var w := 0.8 if bare else (1.12 if kind in ["coat", "umbrella", "jacket", "hood"] else 1.0)
-	s.paint(Color(0.86, 0.86, 0.86), 0.85, 0.0, 0.0, Shape.Dye.CLOTH)
-	var sleeve := [[-0.34, 0.046 * w, 0.05 * w], [-0.3, 0.047 * w, 0.051 * w, 0.002], [-0.26, 0.047 * w, 0.051 * w, 0.002], [-0.2, 0.05 * w, 0.055 * w], [-0.12, 0.055 * w, 0.061 * w], [-0.05, 0.059 * w, 0.067 * w], [-0.01, 0.061 * w, 0.069 * w, 0.0, side * -0.004], [0.025, 0.058, 0.066, 0.002, side * -0.018], [0.048, 0.046, 0.054, 0.003, side * -0.036], [0.06, 0.02, 0.026, 0.004, side * -0.052]]
-	if not bare:
-		sleeve = [[-0.5, 0.033 * w, 0.036 * w], [-0.46, 0.037 * w, 0.04 * w], [-0.4, 0.043 * w, 0.047 * w]] + sleeve
-	s.loft(sleeve, Transform3D.IDENTITY, 16)
 	if kind == "soldier":
-		s.paint(Color(0.45, 0.45, 0.45), 0.7, 0.0, 0.0, Shape.Dye.CLOTH)
-		s.loft([[-0.14, 0.062, 0.067], [-0.06, 0.068, 0.075], [0.01, 0.066, 0.074, 0.0, side * -0.008], [0.045, 0.054, 0.062, 0.0, side * -0.026], [0.066, 0.026, 0.032, 0.0, side * -0.042]], Transform3D.IDENTITY, 16)
+		s.paint(Color(0.42, 0.42, 0.42), 0.7, 0.0, 0.0, Shape.Dye.CLOTH)
+		s.loft([[-0.15, 0.073, 0.081], [-0.07, 0.08, 0.088], [-0.01, 0.068, 0.08, 0.0, side * -0.004], [0.03, 0.046, 0.064, 0.0, side * -0.014], [0.05, 0.02, 0.034, 0.0, side * -0.022]], Transform3D.IDENTITY, 22)
 		s.paint(Color.WHITE, 0.4, 0.0, 1.2, Shape.Dye.ACCENT)
-		s.loft([[-0.165, 0.0545, 0.0595], [-0.152, 0.055, 0.06]], Transform3D.IDENTITY, 16)
-	if kind == "soldier":
-		s.paint(Color("2a2d31"), 0.75)
-	else:
-		s.paint(Color(0.96, 0.9, 0.88), 0.5, 0.0, 0.0, Shape.Dye.SKIN)
-	if bare:
-		s.loft([[-0.5, 0.024, 0.029], [-0.42, 0.031, 0.036], [-0.33, 0.037, 0.041], [-0.25, 0.038, 0.042]], Transform3D.IDENTITY, 14)
-	s.loft([[-0.585, 0.013, 0.034, -0.004], [-0.56, 0.0175, 0.042, -0.002], [-0.52, 0.019, 0.037], [-0.485, 0.022, 0.027]], Transform3D.IDENTITY, 12)
-	for i in 4:
-		var z := -0.033 + i * 0.021
-		var fist := kind in ["soldier", "umbrella"]
-		var curl := Vector3(side * (-0.024 if fist else -0.012), -0.598, z)
-		s.pipe(Vector3(0, -0.57, z), curl, 0.0098, 0.0092, 7)
-		var tip := Vector3(side * -0.034, 0.016, 0.0) if fist else Vector3(side * -0.014, -0.032 - (0.028 if bare else 0.0) + absf(i - 1.4) * 0.006, -0.002)
-		s.pipe(curl, curl + tip, 0.0092, 0.0072, 7)
-	s.pipe(Vector3(side * -0.006, -0.52, -0.03), Vector3(side * -0.02, -0.565, -0.056), 0.011, 0.0085, 7)
+		s.loft([[-0.172, 0.0705, 0.0785], [-0.158, 0.071, 0.079]], Transform3D.IDENTITY, 22)
+		s.paint(Color("25282d"), 0.6)
+		s.ball(Vector3(0.05, 0.06, 0.03), Vector3(0, -UPPER_ARM, 0.05), 12)
 	return s.arrays()
 
 

@@ -2,8 +2,8 @@ shader_type spatial;
 render_mode cull_back, shadows_disabled, depth_draw_always;
 
 // Warden is a picture painted by the implant, so he shows scan lines and no weight.
-instance uniform vec3 cloth : source_color = vec3(1.0);
-instance uniform vec3 accent : source_color = vec3(1.0);
+instance uniform vec3 cloth : source_color, instance_index(0) = vec3(1.0);
+instance uniform vec3 accent : source_color, instance_index(4) = vec3(1.0);
 
 varying vec3 world_at;
 
