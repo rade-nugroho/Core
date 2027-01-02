@@ -16,10 +16,11 @@ var _scared := 0.0
 var _down := false
 
 
-func setup(name_text: String, cloth: Color, armed := false, ghost := false) -> void:
+func setup(name_text: String, cloth: Color, armed := false, ghost := false, look := "") -> void:
 	title = name_text
 	collision_layer = 0 if ghost else 4
 	collision_mask = 1
+	wall_min_slide_angle = 0.0
 	var shape := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = 0.32
@@ -29,7 +30,8 @@ func setup(name_text: String, cloth: Color, armed := false, ghost := false) -> v
 	add_child(shape)
 	_body = Body.new()
 	add_child(_body)
-	_body.build(cloth, Color.WHITE if ghost else Color("7fb2c9"), armed, ghost)
+	var kind := "ghost" if ghost else ("soldier" if armed else look)
+	_body.build(cloth, Color.WHITE if ghost else Color("7fb2c9"), kind if kind else Body.LOOKS.pick_random())
 	if not wander.is_empty():
 		_agent = NavigationAgent3D.new()
 		_agent.target_desired_distance = 1.5
@@ -56,13 +58,15 @@ func hear(at: Vector3, reach: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if _agent == null or _down:
+	if _down:
+		return
+	_notice_player()
+	if _agent == null:
+		_body.animate(0.0, delta)
 		return
 	if _scared > 0.0:
 		_scared -= delta
-		_body.cower()
-		if _scared <= 0.0:
-			_body.rotation.x = 0.0
+		_body.cower(delta)
 		return
 	if _agent.is_navigation_finished():
 		_agent.target_position = wander.pick_random()
@@ -74,3 +78,17 @@ func _physics_process(delta: float) -> void:
 	_body.animate(velocity.length(), delta)
 	velocity.y = -2.0
 	move_and_slide()
+
+
+# People look at whoever stands close. The cast also speaks.
+func _notice_player() -> void:
+	var camera := get_viewport().get_camera_3d()
+	var close := camera != null and camera.global_position.distance_to(global_position) < 6.5
+	_body.watching = camera.global_position if close else Vector3.INF
+	_body.talking = close and _agent == null
+
+
+## Key, fill, and rim light around someone who matters. Only characters are lit by it.
+func light_up(rim: Color) -> void:
+	add_to_group("cast")
+	add_child(preload("res://actors/three_lights.gd").new(rim))

@@ -97,6 +97,9 @@ func _run() -> void:
 	_expect(_main()._write("user://tidak/ada/run.json", {}) != "", "gagal simpan tidak dilaporkan")
 
 	_check_settings()
+	_check_figures()
+	_check_reflections()
+	await _check_studio()
 	print("SISTEM LULUS" if failures == 0 else "SISTEM GAGAL: %d" % failures)
 	quit(1 if failures else 0)
 
@@ -127,3 +130,51 @@ func _check_settings() -> void:
 	settings.save()
 	var saved := ConfigFile.new()
 	_expect(saved.load(settings.PATH) == OK and is_equal_approx(saved.get_value("play", "volume", 0.0), 0.35), "pengaturan tidak tersimpan")
+
+
+func _check_figures() -> void:
+	var Body: GDScript = load("res://actors/body.gd")
+	var place := Node3D.new()
+	root.add_child(place)
+	for kind: String in ["soldier", "hollow", "ghost"] + Array(Body.LOOKS):
+		var body: Node3D = Body.new()
+		place.add_child(body)
+		body.build(Color.WHITE, Color.WHITE, kind)
+		var figure: MeshInstance3D = body.skeleton().get_child(0)
+		var weights: PackedFloat32Array = figure.mesh.surface_get_arrays(0)[Mesh.ARRAY_WEIGHTS]
+		var even := true
+		for i in range(0, weights.size(), 4):
+			even = even and absf(weights[i] + weights[i + 1] + weights[i + 2] + weights[i + 3] - 1.0) < 0.01
+		_expect(even and not weights.is_empty(), "bobot tulang tidak berjumlah satu: " + kind)
+		_expect(body._face.mesh.get_blend_shape_count() == 4, "wajah kehilangan ekspresi: " + kind)
+		for ankle: Vector3 in [Vector3(0.1, 0.085, 0.0), Vector3(0.1, 0.3, -0.25), Vector3(0.08, 0.15, 0.3)]:
+			body._step(1, ankle, 0.0)
+			var foot: Vector3 = body.skeleton().get_bone_global_pose(Body.Bone.FOOT_R).origin
+			_expect(foot.distance_to(ankle) < 0.03, "IK kaki meleset %.3f m: %s" % [foot.distance_to(ankle), kind])
+	place.queue_free()
+
+
+# The traced street must know every tower exactly where it stands.
+func _check_reflections() -> void:
+	var district: Node3D = _main()._district
+	var image: Image = district._ground.get_shader_parameter("buildings").get_image()
+	var known := 0
+	for row in image.get_height():
+		for i in range(0, image.get_width(), 2):
+			known += int(image.get_pixel(i, row).b > 0.0)
+	var towers := district.get_children().filter(func(node: Node) -> bool: return node is StaticBody3D and node.get_script() == null and node.get_child_count() > 1 and node.get_child(1) is MeshInstance3D and node.get_child(1).material_override == district._walls)
+	_expect(known == towers.size() and known > 60, "data ray tracing tidak cocok dengan gedung: %d dari %d" % [known, towers.size()])
+
+
+func _check_studio() -> void:
+	change_scene_to_file("res://studio.tscn")
+	await _until(func() -> bool: return _main() != null and _main().has_method("show_model"), "studio 3D")
+	var studio := _main()
+	for view in studio.VIEWS.size():
+		studio._view = view
+		for model in studio.MODELS.size():
+			studio.show_model(model)
+			await physics_frame
+			_expect(studio._stand.get_child_count() == 1, "studio tidak menampilkan: " + studio.MODELS[model])
+	studio.leave()
+	await _until(func() -> bool: return _main() != null and _main().has_method("start_world"), "kembali dari studio")

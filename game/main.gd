@@ -77,6 +77,12 @@ func _ready() -> void:
 	player.died.connect(_on_died)
 	player.hurt.connect(_hud.hit_from)
 	player.asked_warden.connect(_on_asked_warden)
+	var lens := CameraAttributesPractical.new()
+	lens.dof_blur_far_enabled = Settings.depth_of_field
+	lens.dof_blur_far_distance = 45.0
+	lens.dof_blur_far_transition = 30.0
+	lens.dof_blur_amount = 0.05
+	_title_camera.attributes = lens
 	add_child(_title_camera)
 	_build_rain()
 	add_child(_hud)
@@ -98,8 +104,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	if phase == Phase.TITLE:
-		var angle := Time.get_ticks_msec() * 0.00004
-		_title_camera.look_at_from_position(Vector3(cos(angle) * 34, 9, sin(angle) * 34), Vector3(0, 13, 0))
+		# Drifts along a street south of Core.
+		var drift := Time.get_ticks_msec() * 0.00005
+		_title_camera.look_at_from_position(Vector3(17.0 + sin(drift) * 2.5, 2.6, 42.0 - cos(drift * 1.7) * 7.0), Vector3(14.0 + sin(drift * 0.7) * 4.0, 7.0, 0))
 		_rain.global_position = _title_camera.global_position + Vector3.UP * 9
 		return
 	_rain.global_position = player.global_position + Vector3.UP * 11
@@ -288,12 +295,14 @@ func _tell(node: Dictionary, depth: int) -> void:
 func _spawn_scene(id: String, place: Dictionary) -> void:
 	for data: Dictionary in place.people:
 		var person := Person.new()
-		person.setup(data.name, data.color, data.has("armed"), data.has("ghost"))
+		person.setup(data.name, data.color, data.has("armed"), data.has("ghost"), data.get("look", ""))
 		person.position = site_center + data.at
 		_district.add_child(person)
 		_cast.append(person)
 		targets[data.id] = person
 		person.rotation.y = PI
+		if not data.has("ghost"):
+			person.light_up(place.color)
 	var actions: Array = story.situation.actions
 	for i in actions.size():
 		var way: Dictionary = place.choices[i]
@@ -541,16 +550,7 @@ func _on_spotted(at: Vector3, who: Enemy) -> void:
 
 
 func _drop_loot(at: Vector3) -> void:
-	var magazine := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3(0.12, 0.06, 0.28)
-	var material := StandardMaterial3D.new()
-	material.albedo_color = Color("7ee0a1")
-	material.emission_enabled = true
-	material.emission = Color("7ee0a1")
-	material.emission_energy_multiplier = 1.5
-	mesh.material = material
-	magazine.mesh = mesh
+	var magazine := Prop.magazine()
 	_district.add_child(magazine)
 	magazine.global_position = at + Vector3(0.7, 0.05, 0.3)
 	_loot.append(magazine)
@@ -670,6 +670,8 @@ func _on_menu(what: String) -> void:
 			_menu.settings(parts[1])
 		"saved":
 			Settings.save()
+			_district.show_reflections()
+			_title_camera.attributes.dof_blur_far_enabled = Settings.depth_of_field
 			_on_menu(parts[1])
 		"pause":
 			_menu.pause()
@@ -684,6 +686,8 @@ func _on_menu(what: String) -> void:
 			else:
 				get_tree().paused = false
 				get_tree().reload_current_scene()
+		"studio":
+			get_tree().change_scene_to_file("res://studio.tscn")
 		"quit":
 			get_tree().quit()
 

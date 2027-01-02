@@ -40,6 +40,7 @@ func title(world: int, can_continue: bool, notice := "") -> void:
 		_button(box, "Lanjutkan dunia %d" % world, "continue")
 	_button(box, "Masuk ke dunia %d" % world if not can_continue else "Ulangi dunia %d dari awal" % world, "new")
 	_button(box, "Kendali", "controls:title")
+	_button(box, "Studio 3D", "studio")
 	_button(box, "Pengaturan", "settings:title")
 	_button(box, "Keluar", "quit")
 	if notice:
@@ -83,12 +84,10 @@ func settings(back: String) -> void:
 	_slider(box, "Volume", Settings.volume, 0.0, func(value: float) -> void:
 		Settings.volume = value
 		Settings.apply())
-	var full := CheckButton.new()
-	full.text = "Layar penuh"
-	full.button_pressed = Settings.fullscreen
-	full.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	full.toggled.connect(func(on: bool) -> void: Settings.fullscreen = on)
-	box.add_child(full)
+	_check(box, "Layar penuh", Settings.fullscreen, func(on: bool) -> void: Settings.fullscreen = on)
+	_check(box, "Resolusi penuh (lebih berat)", Settings.full_resolution, func(on: bool) -> void: Settings.full_resolution = on)
+	_check(box, "Pantulan ray tracing di jalan basah", Settings.ray_tracing, func(on: bool) -> void: Settings.ray_tracing = on)
+	_check(box, "Fokus kamera (depth of field)", Settings.depth_of_field, func(on: bool) -> void: Settings.depth_of_field = on)
 	_gap(box, 10)
 	_button(box, "Simpan dan kembali", "saved:" + back)
 	_focus(box)
@@ -163,6 +162,15 @@ func _button(box: VBoxContainer, text: String, what: String) -> void:
 		Sfx.play("click")
 		chosen.emit(what))
 	box.add_child(button)
+
+
+func _check(box: VBoxContainer, text: String, on: bool, changed: Callable) -> void:
+	var check := CheckButton.new()
+	check.text = text
+	check.button_pressed = on
+	check.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	check.toggled.connect(changed)
+	box.add_child(check)
 
 
 func _slider(box: VBoxContainer, text: String, value: float, lowest: float, changed: Callable) -> void:

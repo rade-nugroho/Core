@@ -40,6 +40,10 @@ There are no mission markers. A message names a place and a direction. Use the c
 
 Progress is saved after every decision. A choice cannot be undone.
 
+## 3D studio
+
+Choose Studio 3D on the title screen to look at the characters, the rifle, and the vehicles. It can show a wireframe overlay, a UV checker, the normal map, and roughness. It also has switches for each of the three lights, soft shadows, depth of field, foot IK, and the bones, and sliders for the facial blend shapes.
+
 ## Build the Mac app
 
 Install the macOS export templates for your Godot version (Editor > Manage Export Templates), then:
@@ -59,7 +63,7 @@ It is not notarized by Apple. On another Mac, the first launch is blocked. Allow
 game/tests/run.sh
 ```
 
-This runs the story rules, saving and resuming, and four bots that each finish a whole world through the real controls. Add a number to play more worlds, for example `game/tests/run.sh 12`. Tests use temporary save folders, so they do not touch your saves.
+This runs the story rules, saving and resuming, the character rig, the studio, and four bots that each finish a whole world through the real controls. Add a number to play more worlds, for example `game/tests/run.sh 12`. Tests use temporary save folders, so they do not touch your saves.
 
 ## Layout
 
@@ -67,8 +71,9 @@ This runs the story rules, saving and resuming, and four bots that each finish a
 |---|---|
 | `game/main.gd` | Game flow, saving, and how story facts change the world |
 | `game/story/` | Story engine and all story text |
-| `game/world/` | District, story locations, bullets, usable objects |
+| `game/world/` | District, story locations, bullets, usable objects, mesh builder, shaders |
 | `game/actors/` | Player, enemies, and civilians |
+| `game/studio.gd` | The 3D studio |
 | `game/ui/` | Screen text and menus |
 | `game/sfx.gd` | Every sound, synthesized at startup |
 | `factory/specs/` | Work queue: `inbox` is waiting, `active` is built and waiting for acceptance |
@@ -76,7 +81,9 @@ This runs the story rules, saving and resuming, and four bots that each finish a
 ## Known limits
 
 - The world is one district, not a full city.
-- Everything is built from simple shapes. There are no modeled characters or recorded voices.
+- Every model and texture is built in code. There are no scanned or hand-modeled characters, and no recorded voices.
+- Ray tracing covers the reflections of buildings in wet streets. It runs in a shader, because Godot 4.8 does not support hardware ray tracing on macOS. People, cars, and signs are reflected only while they are on screen.
+- On large windows the 3D picture is drawn with at most 1080 lines and enlarged. Settings has a full resolution switch.
 - Keyboard and mouse only.
 - Tested on one Mac with an Apple M5.
 - Two reactions in the same world can still contradict each other. Tests do not catch that.

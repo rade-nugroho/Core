@@ -45,6 +45,7 @@ func setup(team: String) -> void:
 	_rng.randomize()
 	collision_layer = 4
 	collision_mask = 1
+	wall_min_slide_angle = 0.0
 	add_to_group("enemies")
 	var shape := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
@@ -55,7 +56,7 @@ func setup(team: String) -> void:
 	add_child(shape)
 	_body = Body.new()
 	add_child(_body)
-	_body.build(TEAMS[team][0], TEAMS[team][1], not hollowed)
+	_body.build(TEAMS[team][0], TEAMS[team][1], "hollow" if hollowed else "soldier")
 	_agent.target_desired_distance = 1.2
 	_agent.path_desired_distance = 0.8
 	add_child(_agent)
@@ -272,7 +273,8 @@ func _walk(speed: float, delta: float) -> void:
 	velocity.z = step.z * speed
 	velocity.y = -3.0
 	move_and_slide()
-	_body.animate(step.length() * speed, delta, hollowed)
+	_body.raised = state != State.PATROL
+	_body.animate(step.length() * speed, delta, hollowed and state == State.COMBAT)
 
 
 func _face(at: Vector3, delta: float) -> void:
