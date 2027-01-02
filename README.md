@@ -87,7 +87,7 @@ This runs the story rules, saving and resuming, the character rig, the studio, a
 | `game/ui/` | Screen text and menus |
 | `game/sfx.gd` | Every sound, synthesized at startup |
 | `tools/models/` | Scripts that make the characters in Blender |
-| `factory/specs/` | Work queue: `inbox` is waiting, `active` is built and waiting for acceptance |
+| `factory/specs/` | Work queue: `archive` holds accepted work |
 
 ## Known limits
 
